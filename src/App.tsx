@@ -6,12 +6,13 @@ import { useAuth } from './auth/AuthContext';
 import AuthGate from './auth/AuthGate';
 import HomeScreen from './screens/HomeScreen';
 import EditorScreen from './screens/EditorScreen';
+import type { MapRef } from './persistence/MapRef';
 
 type Screen = 'home' | 'editor';
 
 interface AppState {
     screen: Screen;
-    currentMindmapId?: number;
+    currentMap?: MapRef;
 }
 
 const getInitialThemeMode = (): 'light' | 'dark' => {
@@ -35,8 +36,8 @@ function App() {
         localStorage.setItem('theme-variant', newMode);
     };
 
-    const handleOpenMindmap = (id: number) => {
-        setState({ screen: 'editor', currentMindmapId: id });
+    const handleOpenMindmap = (ref: MapRef) => {
+        setState({ screen: 'editor', currentMap: ref });
     };
 
     const handleBackToHome = () => {
@@ -56,10 +57,10 @@ function App() {
         if (auth.status === 'unauthenticated') {
             return <AuthGate />;
         }
-        if (state.screen === 'editor' && state.currentMindmapId !== undefined) {
+        if (state.screen === 'editor' && state.currentMap) {
             return (
                 <EditorScreen
-                    mindmapId={state.currentMindmapId}
+                    mapRef={state.currentMap}
                     onBack={handleBackToHome}
                     isDarkMode={mode === 'dark'}
                 />

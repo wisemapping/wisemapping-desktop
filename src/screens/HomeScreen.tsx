@@ -49,10 +49,12 @@ import { apiClient } from '../api';
 import type { MapInfo } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { localFolders, type LocalFolder } from '../persistence/localFolders';
+import { localMapStore, type LocalMapMetadata } from '../persistence/localMapStore';
+import type { MapRef } from '../persistence/MapRef';
 import { accent } from '../theme';
 
 interface HomeScreenProps {
-    onOpenMindmap: (id: number) => void;
+    onOpenMindmap: (ref: MapRef) => void;
     isDarkMode: boolean;
     onToggleTheme: () => void;
 }
@@ -99,13 +101,30 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         mutationFn: (title: string) => apiClient.createMap({ title }),
         onSuccess: (id) => {
             queryClient.invalidateQueries({ queryKey: MAPS_KEY });
-            onOpenMindmap(id);
+            onOpenMindmap({ kind: 'cloud', id });
         },
     });
 
     const deleteMutation = useMutation({
         mutationFn: (id: number) => apiClient.deleteMap(id),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: MAPS_KEY }),
+    });
+
+    const deleteLocalMutation = useMutation({
+        mutationFn: ({ folderId, mapId }: { folderId: string; mapId: string }) =>
+            localMapStore.deleteMap(folderId, mapId),
+        onSuccess: (_data, vars) => {
+            queryClient.invalidateQueries({ queryKey: ['localMaps', vars.folderId] });
+        },
+    });
+
+    const createLocalMutation = useMutation({
+        mutationFn: ({ folderId, title }: { folderId: string; title: string }) =>
+            localMapStore.createMap(folderId, title),
+        onSuccess: (created) => {
+            queryClient.invalidateQueries({ queryKey: ['localMaps', created.folderId] });
+            onOpenMindmap({ kind: 'local', folderId: created.folderId, mapId: created.id });
+        },
     });
 
     // On narrow screens (phone) the home shows the section list first; the
@@ -136,7 +155,23 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     const [folderDialogOpen, setFolderDialogOpen] = useState(false);
     const [newFolderName, setNewFolderName] = useState('');
     const [folderToDelete, setFolderToDelete] = useState<LocalFolder | null>(null);
+    const [localMenuAnchor, setLocalMenuAnchor] = useState<{ el: HTMLElement; map: LocalMapMetadata } | null>(null);
+    const [localToDelete, setLocalToDelete] = useState<LocalMapMetadata | null>(null);
     useEffect(() => localFolders.subscribe(setFolders), []);
+
+    const activeFolderId = selection?.kind === 'folder' ? selection.id : null;
+    const localMapsQuery = useQuery<LocalMapMetadata[], Error>({
+        queryKey: ['localMaps', activeFolderId],
+        queryFn: () => (activeFolderId ? localMapStore.listMaps(activeFolderId) : Promise.resolve([])),
+        enabled: activeFolderId !== null,
+    });
+
+    const filteredLocalMaps = useMemo(() => {
+        const list = localMapsQuery.data ?? [];
+        if (!search.trim()) return list;
+        const q = search.toLowerCase();
+        return list.filter((m) => m.title.toLowerCase().includes(q));
+    }, [localMapsQuery.data, search]);
 
     const cloudCounts = useMemo<Record<CloudSectionId, number>>(() => {
         const list = mapsQuery.data ?? [];
@@ -172,20 +207,24 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         return folders.find((f) => f.id === selection.id)?.name ?? 'Folder';
     })();
 
-    const handleAddFolder = (e: React.FormEvent) => {
+    const handleAddFolder = async (e: React.FormEvent) => {
         e.preventDefault();
         const trimmed = newFolderName.trim();
         if (!trimmed) return;
-        const created = localFolders.add(trimmed);
-        setNewFolderName('');
-        setFolderDialogOpen(false);
-        if (isWide) setSelection({ kind: 'folder', id: created.id });
+        try {
+            const created = await localFolders.add(trimmed);
+            setNewFolderName('');
+            setFolderDialogOpen(false);
+            if (isWide) setSelection({ kind: 'folder', id: created.id });
+        } catch (err) {
+            console.error('Failed to create local folder:', err);
+        }
     };
 
-    const confirmDeleteFolder = () => {
+    const confirmDeleteFolder = async () => {
         if (!folderToDelete) return;
         const id = folderToDelete.id;
-        localFolders.remove(id);
+        await localFolders.remove(id);
         // If the deleted folder was active, jump back to All Maps.
         if (selection?.kind === 'folder' && selection.id === id) {
             setSelection({ kind: 'cloud', id: 'all' });
@@ -195,15 +234,26 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
 
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!newTitle.trim()) return;
+        const title = newTitle.trim();
+        if (!title) return;
         setCreateOpen(false);
-        createMutation.mutate(newTitle.trim());
+        if (selection?.kind === 'folder') {
+            createLocalMutation.mutate({ folderId: selection.id, title });
+        } else {
+            createMutation.mutate(title);
+        }
     };
 
     const confirmDelete = () => {
         if (!toDelete) return;
         deleteMutation.mutate(toDelete.id);
         setToDelete(null);
+    };
+
+    const confirmDeleteLocal = () => {
+        if (!localToDelete) return;
+        deleteLocalMutation.mutate({ folderId: localToDelete.folderId, mapId: localToDelete.id });
+        setLocalToDelete(null);
     };
 
     if (mapsQuery.isLoading) {
@@ -419,6 +469,37 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                 ))}
                             </List>
                         </>
+                    ) : selection?.kind === 'folder' ? (
+                        <>
+                            <Typography variant="h4" sx={{ mb: 3 }}>
+                                {selectionTitle}
+                            </Typography>
+                            {localMapsQuery.isError ? (
+                                <Typography color="error">
+                                    Failed to load local maps: {localMapsQuery.error.message}
+                                </Typography>
+                            ) : filteredLocalMaps.length === 0 ? (
+                                <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 500 }}>
+                                        {search
+                                            ? 'No local maps match your search.'
+                                            : 'No local maps yet — create one with the + button.'}
+                                    </Typography>
+                                </Box>
+                            ) : (
+                                <Grid container spacing={{ xs: 2, md: 3 }}>
+                                    {filteredLocalMaps.map((map) => (
+                                        <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={map.id}>
+                                            <LocalMapCard
+                                                map={map}
+                                                onOpen={() => onOpenMindmap({ kind: 'local', folderId: map.folderId, mapId: map.id })}
+                                                onMenuClick={(el) => setLocalMenuAnchor({ el, map })}
+                                            />
+                                        </Grid>
+                                    ))}
+                                </Grid>
+                            )}
+                        </>
                     ) : (
                         <>
                             <Typography variant="h4" sx={{ mb: 3 }}>
@@ -431,13 +512,11 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                             ) : visibleMaps.length === 0 ? (
                                 <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
                                     <Typography variant="h6" sx={{ fontWeight: 500 }}>
-                                        {selection?.kind === 'folder'
-                                            ? 'Local maps coming soon. Create one with the + button or move a cloud map here.'
-                                            : search
-                                                ? 'No mindmaps match your search.'
-                                                : selection?.kind === 'cloud' && (selection.id === 'shared' || selection.id === 'favorites')
-                                                    ? `Nothing in ${selectionTitle} yet.`
-                                                    : 'No mindmaps yet — create your first one.'}
+                                        {search
+                                            ? 'No mindmaps match your search.'
+                                            : selection?.kind === 'cloud' && (selection.id === 'shared' || selection.id === 'favorites')
+                                                ? `Nothing in ${selectionTitle} yet.`
+                                                : 'No mindmaps yet — create your first one.'}
                                     </Typography>
                                 </Box>
                             ) : !isWide || view === 'grid' ? (
@@ -446,7 +525,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                         <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={map.id}>
                                             <MapCard
                                                 map={map}
-                                                onOpen={() => onOpenMindmap(map.id)}
+                                                onOpen={() => onOpenMindmap({ kind: 'cloud', id: map.id })}
                                                 onMenuClick={(el) => setMenuAnchor({ el, map })}
                                             />
                                         </Grid>
@@ -457,7 +536,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                     {visibleMaps.map((map) => (
                                         <ListItemButton
                                             key={map.id}
-                                            onClick={() => onOpenMindmap(map.id)}
+                                            onClick={() => onOpenMindmap({ kind: 'cloud', id: map.id })}
                                             sx={{ borderRadius: 1, mb: 0.5 }}
                                         >
                                             <ListItemIcon sx={{ minWidth: 36 }}>
@@ -504,6 +583,22 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                 </MenuItem>
             </Menu>
 
+            <Menu
+                anchorEl={localMenuAnchor?.el ?? null}
+                open={Boolean(localMenuAnchor)}
+                onClose={() => setLocalMenuAnchor(null)}
+            >
+                <MenuItem
+                    onClick={() => {
+                        if (localMenuAnchor) setLocalToDelete(localMenuAnchor.map);
+                        setLocalMenuAnchor(null);
+                    }}
+                    sx={{ color: 'error.main' }}
+                >
+                    Delete
+                </MenuItem>
+            </Menu>
+
             <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
                 <form onSubmit={handleCreate}>
                     <DialogTitle>Create new mindmap</DialogTitle>
@@ -543,6 +638,21 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                 <DialogActions>
                     <Button onClick={() => setToDelete(null)}>Cancel</Button>
                     <Button onClick={confirmDelete} color="error" variant="contained">
+                        Delete
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            <Dialog open={Boolean(localToDelete)} onClose={() => setLocalToDelete(null)} fullWidth maxWidth="xs">
+                <DialogTitle>Delete local mindmap?</DialogTitle>
+                <DialogContent>
+                    <Typography>
+                        &ldquo;{localToDelete?.title}&rdquo; will be removed from this device.
+                    </Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setLocalToDelete(null)}>Cancel</Button>
+                    <Button onClick={confirmDeleteLocal} color="error" variant="contained">
                         Delete
                     </Button>
                 </DialogActions>
@@ -828,6 +938,77 @@ function MapCard({ map, onOpen, onMenuClick }: MapCardProps) {
                                 hour: 'numeric',
                                 minute: '2-digit',
                             })}
+                        </Typography>
+                    </Box>
+                    <IconButton
+                        size="small"
+                        sx={{ color: 'text.secondary', mt: -0.25 }}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onMenuClick(e.currentTarget);
+                        }}
+                    >
+                        <MoreVertIcon fontSize="small" />
+                    </IconButton>
+                </Box>
+            </Box>
+        </Paper>
+    );
+}
+
+interface LocalMapCardProps {
+    map: LocalMapMetadata;
+    onOpen: () => void;
+    onMenuClick: (anchor: HTMLElement) => void;
+}
+
+function LocalMapCard({ map, onOpen, onMenuClick }: LocalMapCardProps) {
+    const initial = map.title.charAt(0).toUpperCase() || '?';
+    return (
+        <Paper
+            elevation={0}
+            onClick={onOpen}
+            sx={{
+                cursor: 'pointer',
+                overflow: 'hidden',
+                position: 'relative',
+                transition: 'transform 120ms ease',
+                '&:hover': { transform: 'translateY(-2px)' },
+            }}
+        >
+            <Box
+                sx={{
+                    height: 180,
+                    bgcolor: '#ffffff',
+                    color: '#c7c7cc',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 64,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                    fontFamily: 'inherit',
+                    userSelect: 'none',
+                }}
+            >
+                {initial}
+            </Box>
+            <Box sx={{ p: 1.75, pr: 1 }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
+                    <Box sx={{ flex: 1, minWidth: 0, mr: 1 }}>
+                        <Typography variant="subtitle1" noWrap sx={{ fontWeight: 600, fontSize: 15 }}>
+                            {map.title}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: 12 }}>
+                            {map.modified
+                                ? new Date(map.modified).toLocaleString(undefined, {
+                                    month: 'numeric',
+                                    day: 'numeric',
+                                    year: '2-digit',
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                })
+                                : 'Local'}
                         </Typography>
                     </Box>
                     <IconButton

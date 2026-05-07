@@ -7,6 +7,18 @@
         "core:default",
         "dialog:default",
         "opener:default",
-        "os:default"
+        "os:default",
+        "fs:allow-mkdir",
+        "fs:allow-create",
+        "fs:allow-read-text-file",
+        "fs:allow-write-text-file",
+        "fs:allow-read-dir",
+        "fs:allow-remove",
+        "fs:allow-exists",
+        "fs:allow-stat",
+        "fs:allow-appdata-read-recursive",
+        "fs:allow-appdata-write-recursive",
+        "fs:allow-appdata-meta-recursive",
+        "fs:scope-appdata-recursive"
     ]
 }

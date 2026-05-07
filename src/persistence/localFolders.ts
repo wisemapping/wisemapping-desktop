@@ -2,14 +2,18 @@
  * Registry of user-created folders that live on this device only
  * ("local" — as opposed to server-side cloud categories).
  *
- * For now this only persists the folder *metadata* (id, name, mapIds)
- * in localStorage — that's enough to render the sidebar. The actual
- * map XML will follow the same approach as wisemapping-desktop's
- * FileManager: one .wxml file per map, written through Tauri's fs
- * plugin into `appDataDir()/local/<folderId>/<mapId>.wxml`. Adding
- * that store + an `apiClient.importMap`-based "move to cloud" action
- * is the next step.
+ * Folder metadata (id, name) lives in localStorage; the on-disk
+ * directory itself is created by `localMapStore.ensureFolder()`,
+ * which is invoked from `add()` here. Map .wxml content is written
+ * by `localMapStore` into `appDataDir()/local/<folderId>/`. Move-to-
+ * cloud (uploading via apiClient.importMap, then deleting the local
+ * file) is a follow-up.
+ *
+ * `mapIds` is kept on the folder shape for forwards-compat but is
+ * not currently the source of truth — listing maps reads the
+ * filesystem via `localMapStore.listMaps(folderId)`.
  */
+import { localMapStore } from './localMapStore';
 const KEY = 'wisemapping.localFolders';
 
 export interface LocalFolder {
@@ -56,20 +60,26 @@ export const localFolders = {
     list(): LocalFolder[] {
         return read();
     },
-    add(name: string): LocalFolder {
+    async add(name: string): Promise<LocalFolder> {
         const folder: LocalFolder = {
             id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             name: name.trim() || 'New folder',
             mapIds: [],
         };
+        await localMapStore.ensureFolder(folder.id);
         write([...read(), folder]);
         return folder;
     },
     rename(id: string, name: string): void {
         write(read().map((f) => (f.id === id ? { ...f, name: name.trim() || f.name } : f)));
     },
-    remove(id: string): void {
+    async remove(id: string): Promise<void> {
         write(read().filter((f) => f.id !== id));
+        try {
+            await localMapStore.removeFolder(id);
+        } catch (err) {
+            console.error(`Failed to remove local folder dir ${id}:`, err);
+        }
     },
     subscribe(listener: Listener): () => void {
         listeners.add(listener);

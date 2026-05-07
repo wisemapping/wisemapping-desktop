@@ -56,18 +56,12 @@ async fn api_request(req: ApiRequest) -> Result<ApiResponse, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut builder = tauri::Builder::default()
+    tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_os::init())
-        .invoke_handler(tauri::generate_handler![api_request]);
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        builder = builder.plugin(tauri_plugin_fs::init());
-    }
-
-    builder
+        .plugin(tauri_plugin_fs::init())
+        .invoke_handler(tauri::generate_handler![api_request])
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

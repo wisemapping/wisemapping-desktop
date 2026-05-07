@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import Editor, { useEditor } from '@wisemapping/editor';
 import type { EditorRenderMode } from '@wisemapping/editor';
+import { PersistenceManager } from '@wisemapping/mindplot';
 import { Box, CircularProgress } from '@mui/material';
 import { IntlProvider } from 'react-intl';
 import { useQuery } from '@tanstack/react-query';
@@ -8,9 +9,12 @@ import { apiClient } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { MapInfoImpl } from '../persistence/MapInfoImpl';
 import { MobilePersistenceManager } from '../persistence/MobilePersistenceManager';
+import { LocalFilePersistenceManager } from '../persistence/LocalFilePersistenceManager';
+import { localMapStore } from '../persistence/localMapStore';
+import type { MapRef } from '../persistence/MapRef';
 
 interface EditorScreenProps {
-    mindmapId: number;
+    mapRef: MapRef;
     onBack: () => void;
     isDarkMode: boolean;
 }
@@ -34,24 +38,53 @@ class MobileThemeStorage {
 }
 const themeStorage = new MobileThemeStorage();
 
-export default function EditorScreen({ mindmapId, onBack, isDarkMode }: EditorScreenProps) {
+interface ResolvedMap {
+    id: string;
+    title: string;
+    creator: string;
+    starred: boolean;
+    persistenceManager: InstanceType<typeof PersistenceManager>;
+}
+
+export default function EditorScreen({ mapRef, onBack, isDarkMode }: EditorScreenProps) {
     const { account } = useAuth();
 
     useEffect(() => {
         themeStorage.setThemeVariant(isDarkMode ? 'dark' : 'light');
     }, [isDarkMode]);
 
-    const mapQuery = useQuery({
-        queryKey: ['map', mindmapId],
+    const queryKey =
+        mapRef.kind === 'cloud'
+            ? ['map', 'cloud', mapRef.id]
+            : ['map', 'local', mapRef.folderId, mapRef.mapId];
+
+    const mapQuery = useQuery<ResolvedMap, Error>({
+        queryKey,
         queryFn: async () => {
-            const list = await apiClient.fetchAllMaps();
-            const meta = list.find((m) => m.id === mindmapId);
-            if (!meta) throw new Error('Mindmap not found');
-            return meta;
+            if (mapRef.kind === 'cloud') {
+                const list = await apiClient.fetchAllMaps();
+                const meta = list.find((m) => m.id === mapRef.id);
+                if (!meta) throw new Error('Mindmap not found');
+                return {
+                    id: String(mapRef.id),
+                    title: meta.title,
+                    creator: account?.email ?? meta.createdBy ?? 'Unknown',
+                    starred: meta.starred,
+                    persistenceManager: new MobilePersistenceManager(apiClient),
+                };
+            }
+            const all = await localMapStore.listMaps(mapRef.folderId);
+            const meta = all.find((m) => m.id === mapRef.mapId);
+            if (!meta) throw new Error('Local mindmap not found');
+            return {
+                id: mapRef.mapId,
+                title: meta.title,
+                creator: account?.email ?? 'Local',
+                starred: false,
+                persistenceManager: new LocalFilePersistenceManager(mapRef.folderId),
+            };
         },
     });
-
-    const persistenceManager = useMemo(() => new MobilePersistenceManager(apiClient), [mindmapId]);
 
     if (mapQuery.isLoading || !mapQuery.data) {
         return (
@@ -62,7 +95,6 @@ export default function EditorScreen({ mindmapId, onBack, isDarkMode }: EditorSc
     }
 
     if (mapQuery.isError) {
-        // Fall back: surface error and let the user go home.
         return (
             <Box sx={loadingSx}>
                 <Box sx={{ textAlign: 'center' }}>
@@ -73,23 +105,21 @@ export default function EditorScreen({ mindmapId, onBack, isDarkMode }: EditorSc
         );
     }
 
-    const meta = mapQuery.data;
-    const mapInfo = new MapInfoImpl(
-        String(mindmapId),
-        meta.title,
-        account?.email ?? meta.createdBy ?? 'Unknown',
-        false,
-        meta.starred,
-    );
+    const resolved = mapQuery.data;
+    const mapInfo = new MapInfoImpl(resolved.id, resolved.title, resolved.creator, false, resolved.starred);
 
     return (
-        <EditorContent mapInfo={mapInfo} persistenceManager={persistenceManager} onBack={onBack} />
+        <EditorContent
+            mapInfo={mapInfo}
+            persistenceManager={resolved.persistenceManager}
+            onBack={onBack}
+        />
     );
 }
 
 interface EditorContentProps {
     mapInfo: MapInfoImpl;
-    persistenceManager: MobilePersistenceManager;
+    persistenceManager: InstanceType<typeof PersistenceManager>;
     onBack: () => void;
 }
 
