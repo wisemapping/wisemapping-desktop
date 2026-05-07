@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
     Box,
     Button,
@@ -30,6 +30,9 @@ import {
     Brightness4,
     Brightness7,
     ChevronRightRounded as ChevronRightIcon,
+    CloudRounded as CloudIcon,
+    CreateNewFolderRounded as CreateFolderIcon,
+    DeleteOutlineRounded as DeleteIcon,
     FavoriteRounded as FavoriteIcon,
     FolderRounded as FolderIcon,
     GridViewRounded as GridIcon,
@@ -45,6 +48,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api';
 import type { MapInfo } from '../api';
 import { useAuth } from '../auth/AuthContext';
+import { localFolders, type LocalFolder } from '../persistence/localFolders';
 import { accent } from '../theme';
 
 interface HomeScreenProps {
@@ -53,22 +57,29 @@ interface HomeScreenProps {
     onToggleTheme: () => void;
 }
 
-type Section = 'all' | 'recents' | 'shared' | 'favorites';
+type CloudSectionId = 'all' | 'recents' | 'shared' | 'favorites';
+type Selection =
+    | { kind: 'cloud'; id: CloudSectionId }
+    | { kind: 'folder'; id: string };
 type ViewMode = 'grid' | 'list';
 
-const SECTIONS: { id: Section; label: string; icon: React.ReactNode; color: string }[] = [
+const CLOUD_SECTIONS: { id: CloudSectionId; label: string; icon: React.ReactNode; color: string }[] = [
     { id: 'all', label: 'All Maps', icon: <FolderIcon />, color: accent.blue },
     { id: 'recents', label: 'Recents', icon: <ScheduleIcon />, color: accent.orange },
     { id: 'shared', label: 'Shared', icon: <PeopleIcon />, color: accent.blue },
     { id: 'favorites', label: 'Favorites', icon: <FavoriteIcon />, color: accent.red },
 ];
 
-const SECTION_TITLES: Record<Section, string> = {
+const CLOUD_TITLES: Record<CloudSectionId, string> = {
     all: 'All Maps',
     recents: 'Recents',
     shared: 'Shared',
     favorites: 'Favorites',
 };
+
+const selectionKey = (s: Selection) => `${s.kind}:${s.id}`;
+const sameSelection = (a: Selection | null, b: Selection): boolean =>
+    a !== null && selectionKey(a) === selectionKey(b);
 
 const RECENTS_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAPS_KEY = ['maps'];
@@ -99,9 +110,10 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
 
     // On narrow screens (phone) the home shows the section list first; the
     // user drills down into a section, then can come back. On wide screens
-    // (tablet / desktop) the sidebar is always visible — section state
-    // doubles as "currently active section".
-    const [section, setSection] = useState<Section | null>(isWide ? 'all' : null);
+    // (tablet / desktop) the sidebar is always visible.
+    const [selection, setSelection] = useState<Selection | null>(
+        isWide ? { kind: 'cloud', id: 'all' } : null,
+    );
     const [view, setView] = useState<ViewMode>('grid');
     const [search, setSearch] = useState('');
     const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
@@ -119,7 +131,14 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     const [toDelete, setToDelete] = useState<MapInfo | null>(null);
     const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; map: MapInfo } | null>(null);
 
-    const sectionCounts = useMemo<Record<Section, number>>(() => {
+    // Local folders (POC: localStorage; maps inside aren't yet stored).
+    const [folders, setFolders] = useState<LocalFolder[]>(() => localFolders.list());
+    const [folderDialogOpen, setFolderDialogOpen] = useState(false);
+    const [newFolderName, setNewFolderName] = useState('');
+    const [folderToDelete, setFolderToDelete] = useState<LocalFolder | null>(null);
+    useEffect(() => localFolders.subscribe(setFolders), []);
+
+    const cloudCounts = useMemo<Record<CloudSectionId, number>>(() => {
         const list = mapsQuery.data ?? [];
         const recentsCutoff = Date.now() - RECENTS_WINDOW_MS;
         return {
@@ -130,18 +149,49 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         };
     }, [mapsQuery.data]);
 
-    const visibleMaps = useMemo(() => {
+    const visibleMaps = useMemo<MapInfo[]>(() => {
+        if (!selection) return [];
+        // Local folders don't yet store maps — POC stub.
+        if (selection.kind === 'folder') return [];
+
         let list = mapsQuery.data ?? [];
         const recentsCutoff = Date.now() - RECENTS_WINDOW_MS;
-        if (section === 'recents') list = list.filter((m) => Date.parse(m.lastModificationTime) >= recentsCutoff);
-        if (section === 'shared') list = list.filter((m) => m.role !== 'owner');
-        if (section === 'favorites') list = list.filter((m) => m.starred);
+        if (selection.id === 'recents') list = list.filter((m) => Date.parse(m.lastModificationTime) >= recentsCutoff);
+        if (selection.id === 'shared') list = list.filter((m) => m.role !== 'owner');
+        if (selection.id === 'favorites') list = list.filter((m) => m.starred);
         if (search.trim()) {
             const q = search.toLowerCase();
             list = list.filter((m) => m.title.toLowerCase().includes(q));
         }
         return list;
-    }, [mapsQuery.data, section, search]);
+    }, [mapsQuery.data, selection, search]);
+
+    const selectionTitle = (() => {
+        if (!selection) return '';
+        if (selection.kind === 'cloud') return CLOUD_TITLES[selection.id];
+        return folders.find((f) => f.id === selection.id)?.name ?? 'Folder';
+    })();
+
+    const handleAddFolder = (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = newFolderName.trim();
+        if (!trimmed) return;
+        const created = localFolders.add(trimmed);
+        setNewFolderName('');
+        setFolderDialogOpen(false);
+        if (isWide) setSelection({ kind: 'folder', id: created.id });
+    };
+
+    const confirmDeleteFolder = () => {
+        if (!folderToDelete) return;
+        const id = folderToDelete.id;
+        localFolders.remove(id);
+        // If the deleted folder was active, jump back to All Maps.
+        if (selection?.kind === 'folder' && selection.id === id) {
+            setSelection({ kind: 'cloud', id: 'all' });
+        }
+        setFolderToDelete(null);
+    };
 
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
@@ -165,16 +215,22 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     }
 
     // Phone, no section selected: show the section list as a standalone screen.
-    const showingSectionList = !isWide && section === null;
+    const showingSectionList = !isWide && selection === null;
 
     return (
         <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
             {/* Sidebar — wide screens only, collapsible */}
             {isWide && (
                 <Sidebar
-                    section={section ?? 'all'}
-                    onSelect={setSection}
-                    counts={sectionCounts}
+                    selection={selection}
+                    onSelect={setSelection}
+                    cloudCounts={cloudCounts}
+                    folders={folders}
+                    onAddFolder={() => {
+                        setNewFolderName('');
+                        setFolderDialogOpen(true);
+                    }}
+                    onDeleteFolder={(f) => setFolderToDelete(f)}
                     isDarkMode={isDarkMode}
                     onToggleTheme={onToggleTheme}
                     onLogout={() => logout()}
@@ -195,8 +251,8 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                         gap: 1,
                     }}
                 >
-                    {!isWide && section !== null && (
-                        <IconButton size="small" onClick={() => setSection(null)} aria-label="Back">
+                    {!isWide && selection !== null && (
+                        <IconButton size="small" onClick={() => setSelection(null)} aria-label="Back">
                             <BackIcon />
                         </IconButton>
                     )}
@@ -281,15 +337,69 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                     Signed in as {account.email}
                                 </Typography>
                             )}
+                            <SectionHeader
+                                label="Local"
+                                trailing={
+                                    <Tooltip title="Add folder">
+                                        <IconButton
+                                            size="small"
+                                            onClick={() => {
+                                                setNewFolderName('');
+                                                setFolderDialogOpen(true);
+                                            }}
+                                            aria-label="Add folder"
+                                        >
+                                            <CreateFolderIcon fontSize="small" />
+                                        </IconButton>
+                                    </Tooltip>
+                                }
+                            />
+                            <List sx={{ bgcolor: 'background.paper', borderRadius: 2, p: 1, mb: 2 }}>
+                                {folders.length === 0 ? (
+                                    <Box sx={{ p: 2, color: 'text.secondary', textAlign: 'center' }}>
+                                        <Typography variant="body2">No local folders yet.</Typography>
+                                    </Box>
+                                ) : (
+                                    folders.map((f, i) => (
+                                        <ListItemButton
+                                            key={f.id}
+                                            onClick={() => setSelection({ kind: 'folder', id: f.id })}
+                                            sx={{
+                                                mx: 0,
+                                                borderRadius: 0,
+                                                borderBottom: i < folders.length - 1 ? 1 : 0,
+                                                borderColor: 'divider',
+                                                py: 1.5,
+                                            }}
+                                        >
+                                            <ListItemIcon sx={{ minWidth: 40 }}>
+                                                <Box sx={iconChipSx(accent.purple)}>
+                                                    <FolderIcon />
+                                                </Box>
+                                            </ListItemIcon>
+                                            <ListItemText
+                                                primary={f.name}
+                                                primaryTypographyProps={{ fontSize: 16, fontWeight: 500 }}
+                                            />
+                                            <Typography variant="body2" color="text.secondary" sx={{ mr: 1 }}>
+                                                {f.mapIds.length}
+                                            </Typography>
+                                            <ChevronRightIcon sx={{ color: 'text.secondary' }} />
+                                        </ListItemButton>
+                                    ))
+                                )}
+                            </List>
+
+                            <SectionHeader label="Cloud" />
                             <List sx={{ bgcolor: 'background.paper', borderRadius: 2, p: 1 }}>
-                                {SECTIONS.map((s, i) => (
+                                {CLOUD_SECTIONS.map((s, i) => (
                                     <ListItemButton
                                         key={s.id}
-                                        onClick={() => setSection(s.id)}
+                                        onClick={() => setSelection({ kind: 'cloud', id: s.id })}
                                         sx={{
                                             mx: 0,
                                             borderRadius: 0,
-                                            borderBottom: i < SECTIONS.length - 1 ? 1 : 0,
+                                            borderBottom: i < CLOUD_SECTIONS.length - 1 ? 1 : 0,
                                             borderColor: 'divider',
                                             py: 1.5,
                                         }}
@@ -302,7 +412,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                             primaryTypographyProps={{ fontSize: 16, fontWeight: 500 }}
                                         />
                                         <Typography variant="body2" color="text.secondary" sx={{ mr: 1 }}>
-                                            {sectionCounts[s.id]}
+                                            {cloudCounts[s.id]}
                                         </Typography>
                                         <ChevronRightIcon sx={{ color: 'text.secondary' }} />
                                     </ListItemButton>
@@ -312,7 +422,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                     ) : (
                         <>
                             <Typography variant="h4" sx={{ mb: 3 }}>
-                                {SECTION_TITLES[section ?? 'all']}
+                                {selectionTitle}
                             </Typography>
                             {mapsQuery.isError ? (
                                 <Typography color="error">
@@ -321,11 +431,13 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                             ) : visibleMaps.length === 0 ? (
                                 <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
                                     <Typography variant="h6" sx={{ fontWeight: 500 }}>
-                                        {search
-                                            ? 'No mindmaps match your search.'
-                                            : section === 'shared' || section === 'favorites'
-                                                ? `Nothing in ${SECTION_TITLES[section]} yet.`
-                                                : 'No mindmaps yet — create your first one.'}
+                                        {selection?.kind === 'folder'
+                                            ? 'Local maps coming soon. Create one with the + button or move a cloud map here.'
+                                            : search
+                                                ? 'No mindmaps match your search.'
+                                                : selection?.kind === 'cloud' && (selection.id === 'shared' || selection.id === 'favorites')
+                                                    ? `Nothing in ${selectionTitle} yet.`
+                                                    : 'No mindmaps yet — create your first one.'}
                                     </Typography>
                                 </Box>
                             ) : !isWide || view === 'grid' ? (
@@ -435,14 +547,75 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                     </Button>
                 </DialogActions>
             </Dialog>
+
+            <Dialog open={folderDialogOpen} onClose={() => setFolderDialogOpen(false)} fullWidth maxWidth="xs">
+                <form onSubmit={handleAddFolder}>
+                    <DialogTitle>New local folder</DialogTitle>
+                    <DialogContent>
+                        <TextField
+                            autoFocus
+                            fullWidth
+                            label="Folder name"
+                            value={newFolderName}
+                            onChange={(e) => setNewFolderName(e.target.value)}
+                            sx={{ mt: 1 }}
+                            InputProps={{
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <FolderIcon sx={{ color: 'text.secondary' }} />
+                                    </InputAdornment>
+                                ),
+                            }}
+                        />
+                    </DialogContent>
+                    <DialogActions>
+                        <Button onClick={() => setFolderDialogOpen(false)}>Cancel</Button>
+                        <Button type="submit" variant="contained" disabled={!newFolderName.trim()}>
+                            Create folder
+                        </Button>
+                    </DialogActions>
+                </form>
+            </Dialog>
+
+            <Dialog open={Boolean(folderToDelete)} onClose={() => setFolderToDelete(null)} fullWidth maxWidth="xs">
+                <DialogTitle>Delete folder?</DialogTitle>
+                <DialogContent>
+                    <Typography>
+                        &ldquo;{folderToDelete?.name}&rdquo; and any local maps inside it will be removed.
+                    </Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setFolderToDelete(null)}>Cancel</Button>
+                    <Button onClick={confirmDeleteFolder} color="error" variant="contained">
+                        Delete
+                    </Button>
+                </DialogActions>
+            </Dialog>
+        </Box>
+    );
+}
+
+function SectionHeader({ label, trailing }: { label: string; trailing?: React.ReactNode }) {
+    return (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 1, mb: 0.5 }}>
+            <Typography
+                variant="overline"
+                sx={{ color: 'text.secondary', letterSpacing: '0.08em', fontWeight: 600 }}
+            >
+                {label}
+            </Typography>
+            {trailing}
         </Box>
     );
 }
 
 interface SidebarProps {
-    section: Section;
-    onSelect: (s: Section) => void;
-    counts: Record<Section, number>;
+    selection: Selection | null;
+    onSelect: (s: Selection) => void;
+    cloudCounts: Record<CloudSectionId, number>;
+    folders: LocalFolder[];
+    onAddFolder: () => void;
+    onDeleteFolder: (folder: LocalFolder) => void;
     isDarkMode: boolean;
     onToggleTheme: () => void;
     onLogout: () => void;
@@ -451,7 +624,20 @@ interface SidebarProps {
     onToggle: () => void;
 }
 
-function Sidebar({ section, onSelect, counts, isDarkMode, onToggleTheme, onLogout, accountEmail, open, onToggle }: SidebarProps) {
+function Sidebar({
+    selection,
+    onSelect,
+    cloudCounts,
+    folders,
+    onAddFolder,
+    onDeleteFolder,
+    isDarkMode,
+    onToggleTheme,
+    onLogout,
+    accountEmail,
+    open,
+    onToggle,
+}: SidebarProps) {
     return (
         <Box
             sx={{
@@ -474,33 +660,99 @@ function Sidebar({ section, onSelect, counts, isDarkMode, onToggleTheme, onLogou
                     </IconButton>
                 </Tooltip>
             </Box>
-            <Typography
-                variant="overline"
-                sx={{ px: 3, color: 'text.secondary', letterSpacing: '0.08em', fontWeight: 600 }}
-            >
-                Boards
-            </Typography>
-            <List sx={{ pt: 1, pb: 0 }}>
-                {SECTIONS.map((s) => (
-                    <ListItemButton
-                        key={s.id}
-                        selected={section === s.id}
-                        onClick={() => onSelect(s.id)}
-                        sx={{ py: 0.75 }}
-                    >
-                        <ListItemIcon sx={{ minWidth: 36 }}>
-                            <Box sx={iconChipSx(s.color)}>{s.icon}</Box>
-                        </ListItemIcon>
-                        <ListItemText
-                            primary={s.label}
-                            primaryTypographyProps={{ fontSize: 14, fontWeight: 500 }}
-                        />
-                        <Typography variant="body2" color="text.secondary">
-                            {counts[s.id]}
-                        </Typography>
-                    </ListItemButton>
-                ))}
+
+            {/* LOCAL */}
+            <Box sx={{ px: 2 }}>
+                <SectionHeader
+                    label="Local"
+                    trailing={
+                        <Tooltip title="Add folder">
+                            <IconButton size="small" onClick={onAddFolder} aria-label="Add folder">
+                                <CreateFolderIcon fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
+                    }
+                />
+            </Box>
+            <List sx={{ pt: 0, pb: 0 }}>
+                {folders.length === 0 ? (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 3, py: 1 }}>
+                        No folders yet
+                    </Typography>
+                ) : (
+                    folders.map((f) => {
+                        const candidate: Selection = { kind: 'folder', id: f.id };
+                        return (
+                            <ListItemButton
+                                key={f.id}
+                                selected={sameSelection(selection, candidate)}
+                                onClick={() => onSelect(candidate)}
+                                sx={{ py: 0.75 }}
+                            >
+                                <ListItemIcon sx={{ minWidth: 36 }}>
+                                    <Box sx={iconChipSx(accent.purple)}>
+                                        <FolderIcon />
+                                    </Box>
+                                </ListItemIcon>
+                                <ListItemText
+                                    primary={f.name}
+                                    primaryTypographyProps={{ fontSize: 14, fontWeight: 500 }}
+                                />
+                                <Typography variant="body2" color="text.secondary" sx={{ mr: 0.5 }}>
+                                    {f.mapIds.length}
+                                </Typography>
+                                <IconButton
+                                    size="small"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onDeleteFolder(f);
+                                    }}
+                                    aria-label={`Delete ${f.name}`}
+                                    sx={{ color: 'text.secondary', opacity: 0, '.MuiListItemButton-root:hover &': { opacity: 1 } }}
+                                >
+                                    <DeleteIcon fontSize="small" />
+                                </IconButton>
+                            </ListItemButton>
+                        );
+                    })
+                )}
             </List>
+
+            {/* Divider between LOCAL and CLOUD */}
+            <Box sx={{ borderTop: 1, borderColor: 'divider', mx: 2, my: 1.5 }} />
+
+            {/* CLOUD */}
+            <Box sx={{ px: 2 }}>
+                <SectionHeader
+                    label="Cloud"
+                    trailing={<CloudIcon sx={{ fontSize: 16, color: 'text.secondary' }} />}
+                />
+            </Box>
+            <List sx={{ pt: 0, pb: 0 }}>
+                {CLOUD_SECTIONS.map((s) => {
+                    const candidate: Selection = { kind: 'cloud', id: s.id };
+                    return (
+                        <ListItemButton
+                            key={s.id}
+                            selected={sameSelection(selection, candidate)}
+                            onClick={() => onSelect(candidate)}
+                            sx={{ py: 0.75 }}
+                        >
+                            <ListItemIcon sx={{ minWidth: 36 }}>
+                                <Box sx={iconChipSx(s.color)}>{s.icon}</Box>
+                            </ListItemIcon>
+                            <ListItemText
+                                primary={s.label}
+                                primaryTypographyProps={{ fontSize: 14, fontWeight: 500 }}
+                            />
+                            <Typography variant="body2" color="text.secondary">
+                                {cloudCounts[s.id]}
+                            </Typography>
+                        </ListItemButton>
+                    );
+                })}
+            </List>
+
             <Box sx={{ flex: 1 }} />
             <Box sx={{ p: 2 }}>
                 {accountEmail && (
