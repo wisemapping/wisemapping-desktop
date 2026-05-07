@@ -3,15 +3,19 @@ import {
     Alert,
     Box,
     Button,
+    Checkbox,
     CircularProgress,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
+    FormControl,
+    FormControlLabel,
     Grid,
     IconButton,
     InputAdornment,
     InputBase,
+    InputLabel,
     Link,
     List,
     ListItemButton,
@@ -20,6 +24,7 @@ import {
     Menu,
     MenuItem,
     Paper,
+    Select,
     Snackbar,
     TextField,
     Tooltip,
@@ -104,10 +109,14 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     });
 
     const createMutation = useMutation({
-        mutationFn: (title: string) => apiClient.createMap({ title }),
+        mutationFn: ({ title, description }: { title: string; description?: string }) =>
+            apiClient.createMap({ title, description }),
         onSuccess: (id) => {
             queryClient.invalidateQueries({ queryKey: MAPS_KEY });
             onOpenMindmap({ kind: 'cloud', id });
+        },
+        onError: (err) => {
+            setToast({ message: `Create failed: ${(err as Error).message ?? err}`, severity: 'error' });
         },
     });
 
@@ -241,6 +250,9 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     };
     const [createOpen, setCreateOpen] = useState(false);
     const [newTitle, setNewTitle] = useState('New Mindmap');
+    const [newDescription, setNewDescription] = useState('');
+    const [newIsLocal, setNewIsLocal] = useState(false);
+    const [newFolderId, setNewFolderId] = useState<string | null>(null);
     const [toDelete, setToDelete] = useState<MapInfo | null>(null);
     const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; map: MapInfo } | null>(null);
 
@@ -357,16 +369,41 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         setFolderToDelete(null);
     };
 
+    const openCreateDialog = () => {
+        setNewTitle('New Mindmap');
+        setNewDescription('');
+        // Defaults: if user is in a folder, "Local" is preselected pointing at
+        // that folder. If they're on a cloud section, "Local" is off. Guests
+        // get "Local" forced on (no cloud option available).
+        const defaultLocal = isGuest || selection?.kind === 'folder';
+        setNewIsLocal(defaultLocal);
+        setNewFolderId(
+            selection?.kind === 'folder' ? selection.id : (folders[0]?.id ?? null),
+        );
+        setCreateOpen(true);
+    };
+
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
         const title = newTitle.trim();
+        const description = newDescription.trim();
         if (!title) return;
-        setCreateOpen(false);
-        if (selection?.kind === 'folder') {
-            createLocalMutation.mutate({ folderId: selection.id, title });
-        } else {
-            createMutation.mutate(title);
+
+        if (newIsLocal) {
+            if (!newFolderId) {
+                setToast({
+                    message: 'Create a local folder first, then try again.',
+                    severity: 'error',
+                });
+                return;
+            }
+            setCreateOpen(false);
+            createLocalMutation.mutate({ folderId: newFolderId, title });
+            return;
         }
+
+        setCreateOpen(false);
+        createMutation.mutate({ title, description: description || undefined });
     };
 
     const confirmDelete = () => {
@@ -455,13 +492,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                     {!showingSectionList && (
                         <>
                             <Tooltip title="New mindmap">
-                                <IconButton
-                                    size="small"
-                                    onClick={() => {
-                                        setNewTitle('New Mindmap');
-                                        setCreateOpen(true);
-                                    }}
-                                >
+                                <IconButton size="small" onClick={openCreateDialog}>
                                     <AddIcon />
                                 </IconButton>
                             </Tooltip>
@@ -790,10 +821,10 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                         <TextField
                             autoFocus
                             fullWidth
-                            label="Title"
+                            label="Name"
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
-                            sx={{ mt: 1 }}
+                            sx={{ mt: 1, mb: 2 }}
                             InputProps={{
                                 startAdornment: (
                                     <InputAdornment position="start">
@@ -802,10 +833,57 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                 ),
                             }}
                         />
+                        <TextField
+                            fullWidth
+                            multiline
+                            rows={2}
+                            label="Description (optional)"
+                            value={newDescription}
+                            onChange={(e) => setNewDescription(e.target.value)}
+                            disabled={newIsLocal}
+                            helperText={newIsLocal ? 'Description is only saved on cloud maps.' : ' '}
+                            sx={{ mb: 2 }}
+                        />
+                        <FormControlLabel
+                            control={
+                                <Checkbox
+                                    checked={newIsLocal}
+                                    onChange={(e) => setNewIsLocal(e.target.checked)}
+                                    disabled={isGuest}
+                                />
+                            }
+                            label="Save locally (this device only)"
+                        />
+                        {newIsLocal && (
+                            <FormControl fullWidth sx={{ mt: 2 }} disabled={folders.length === 0}>
+                                <InputLabel id="folder-select-label">Folder</InputLabel>
+                                <Select
+                                    labelId="folder-select-label"
+                                    label="Folder"
+                                    value={newFolderId ?? ''}
+                                    onChange={(e) => setNewFolderId(e.target.value || null)}
+                                >
+                                    {folders.map((f) => (
+                                        <MenuItem key={f.id} value={f.id}>
+                                            {f.name}
+                                        </MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+                        )}
+                        {isGuest && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                                Guest mode — only local maps are available. Sign in to use the cloud.
+                            </Typography>
+                        )}
                     </DialogContent>
                     <DialogActions>
                         <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
-                        <Button type="submit" variant="contained" disabled={!newTitle.trim()}>
+                        <Button
+                            type="submit"
+                            variant="contained"
+                            disabled={!newTitle.trim() || (newIsLocal && !newFolderId)}
+                        >
                             Create
                         </Button>
                     </DialogActions>
