@@ -16,9 +16,9 @@
         "fs:allow-remove",
         "fs:allow-exists",
         "fs:allow-stat",
-        "fs:allow-appdata-read-recursive",
-        "fs:allow-appdata-write-recursive",
-        "fs:allow-appdata-meta-recursive",
-        "fs:scope-appdata-recursive"
+        "fs:allow-document-read-recursive",
+        "fs:allow-document-write-recursive",
+        "fs:allow-document-meta-recursive",
+        "fs:scope-document-recursive"
     ]
 }

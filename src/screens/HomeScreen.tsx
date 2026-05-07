@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+    Alert,
     Box,
     Button,
     CircularProgress,
@@ -18,6 +19,7 @@ import {
     Menu,
     MenuItem,
     Paper,
+    Snackbar,
     TextField,
     Tooltip,
     Typography,
@@ -36,6 +38,7 @@ import {
     FavoriteRounded as FavoriteIcon,
     FolderRounded as FolderIcon,
     GridViewRounded as GridIcon,
+    CloudUploadRounded as CloudUploadIcon,
     Logout as LogoutIcon,
     MoreVertRounded as MoreVertIcon,
     PeopleRounded as PeopleIcon,
@@ -126,6 +129,79 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
             onOpenMindmap({ kind: 'local', folderId: created.folderId, mapId: created.id });
         },
     });
+
+    const moveToCloudMutation = useMutation({
+        mutationFn: async ({ folderId, mapId, title }: { folderId: string; mapId: string; title: string }) => {
+            const xml = await localMapStore.loadMapXml(folderId, mapId);
+            const newId = await apiClient.importMap({ title, content: xml });
+            await localMapStore.deleteMap(folderId, mapId);
+            return { newCloudId: newId, folderId };
+        },
+        onSuccess: (r) => {
+            queryClient.invalidateQueries({ queryKey: MAPS_KEY });
+            queryClient.invalidateQueries({ queryKey: ['localMaps', r.folderId] });
+            setToast({ message: 'Moved to cloud.', severity: 'success' });
+        },
+        onError: (err) => {
+            setToast({ message: `Move to cloud failed: ${(err as Error).message ?? err}`, severity: 'error' });
+        },
+    });
+
+    const saveAsLocalMutation = useMutation({
+        mutationFn: async ({ cloudId, folderId }: { cloudId: number; folderId: string }) => {
+            const meta = (mapsQuery.data ?? []).find((m) => m.id === cloudId);
+            const xml = await apiClient.loadMapXml(cloudId);
+            const created = await localMapStore.createMap(folderId, meta?.title ?? 'Imported');
+            // Overwrite the placeholder XML created by createMap with the real XML.
+            await localMapStore.saveMapXml(folderId, created.id, xml);
+            return created;
+        },
+        onSuccess: (created) => {
+            queryClient.invalidateQueries({ queryKey: ['localMaps', created.folderId] });
+            setToast({ message: 'Saved a copy locally.', severity: 'success' });
+        },
+        onError: (err) => {
+            setToast({ message: `Save locally failed: ${(err as Error).message ?? err}`, severity: 'error' });
+        },
+    });
+
+    const [toast, setToast] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
+
+    // Drag-and-drop: cards set a payload via dataTransfer; sidebar
+    // rows are drop targets that route to the right mutation.
+    const dragPayload = (kind: 'cloud' | 'local', data: object): string =>
+        JSON.stringify({ kind, ...data });
+    const readDragPayload = (e: React.DragEvent): { kind: 'cloud'; id: number } | { kind: 'local'; folderId: string; mapId: string; title: string } | null => {
+        const raw =
+            e.dataTransfer.getData('application/x-wisemapping-map') ||
+            e.dataTransfer.getData('text/plain');
+        if (!raw) return null;
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    };
+    const [dropTarget, setDropTarget] = useState<string | null>(null);
+
+    const handleDropOnFolder = (folderId: string, e: React.DragEvent) => {
+        e.preventDefault();
+        setDropTarget(null);
+        const payload = readDragPayload(e);
+        if (!payload || payload.kind !== 'cloud') return;
+        saveAsLocalMutation.mutate({ cloudId: payload.id, folderId });
+    };
+    const handleDropOnCloud = (e: React.DragEvent) => {
+        e.preventDefault();
+        setDropTarget(null);
+        const payload = readDragPayload(e);
+        if (!payload || payload.kind !== 'local') return;
+        moveToCloudMutation.mutate({
+            folderId: payload.folderId,
+            mapId: payload.mapId,
+            title: payload.title,
+        });
+    };
 
     // On narrow screens (phone) the home shows the section list first; the
     // user drills down into a section, then can come back. On wide screens
@@ -287,6 +363,10 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                     accountEmail={account?.email}
                     open={sidebarOpen}
                     onToggle={toggleSidebar}
+                    dropTarget={dropTarget}
+                    setDropTarget={setDropTarget}
+                    onDropOnFolder={handleDropOnFolder}
+                    onDropOnCloud={handleDropOnCloud}
                 />
             )}
 
@@ -494,6 +574,16 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                                 map={map}
                                                 onOpen={() => onOpenMindmap({ kind: 'local', folderId: map.folderId, mapId: map.id })}
                                                 onMenuClick={(el) => setLocalMenuAnchor({ el, map })}
+                                                onDragStart={(e) => {
+                                                    const data = dragPayload('local', {
+                                                        folderId: map.folderId,
+                                                        mapId: map.id,
+                                                        title: map.title,
+                                                    });
+                                                    e.dataTransfer.setData('application/x-wisemapping-map', data);
+                                                    e.dataTransfer.setData('text/plain', data);
+                                                    e.dataTransfer.effectAllowed = 'copyMove';
+                                                }}
                                             />
                                         </Grid>
                                     ))}
@@ -527,6 +617,12 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                                 map={map}
                                                 onOpen={() => onOpenMindmap({ kind: 'cloud', id: map.id })}
                                                 onMenuClick={(el) => setMenuAnchor({ el, map })}
+                                                onDragStart={(e) => {
+                                                    const data = dragPayload('cloud', { id: map.id });
+                                                    e.dataTransfer.setData('application/x-wisemapping-map', data);
+                                                    e.dataTransfer.setData('text/plain', data);
+                                                    e.dataTransfer.effectAllowed = 'copy';
+                                                }}
                                             />
                                         </Grid>
                                     ))}
@@ -588,6 +684,18 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                 open={Boolean(localMenuAnchor)}
                 onClose={() => setLocalMenuAnchor(null)}
             >
+                <MenuItem
+                    onClick={() => {
+                        if (localMenuAnchor) {
+                            const m = localMenuAnchor.map;
+                            moveToCloudMutation.mutate({ folderId: m.folderId, mapId: m.id, title: m.title });
+                        }
+                        setLocalMenuAnchor(null);
+                    }}
+                >
+                    <ListItemIcon><CloudUploadIcon fontSize="small" /></ListItemIcon>
+                    Move to Cloud
+                </MenuItem>
                 <MenuItem
                     onClick={() => {
                         if (localMenuAnchor) setLocalToDelete(localMenuAnchor.map);
@@ -687,6 +795,19 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                 </form>
             </Dialog>
 
+            <Snackbar
+                open={Boolean(toast)}
+                autoHideDuration={4000}
+                onClose={() => setToast(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+            >
+                {toast ? (
+                    <Alert onClose={() => setToast(null)} severity={toast.severity} variant="filled">
+                        {toast.message}
+                    </Alert>
+                ) : undefined}
+            </Snackbar>
+
             <Dialog open={Boolean(folderToDelete)} onClose={() => setFolderToDelete(null)} fullWidth maxWidth="xs">
                 <DialogTitle>Delete folder?</DialogTitle>
                 <DialogContent>
@@ -732,6 +853,10 @@ interface SidebarProps {
     accountEmail?: string;
     open: boolean;
     onToggle: () => void;
+    dropTarget: string | null;
+    setDropTarget: (id: string | null) => void;
+    onDropOnFolder: (folderId: string, e: React.DragEvent) => void;
+    onDropOnCloud: (e: React.DragEvent) => void;
 }
 
 function Sidebar({
@@ -747,7 +872,15 @@ function Sidebar({
     accountEmail,
     open,
     onToggle,
+    dropTarget,
+    setDropTarget,
+    onDropOnFolder,
+    onDropOnCloud,
 }: SidebarProps) {
+    const dropSx = (id: string) =>
+        dropTarget === id
+            ? { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 }
+            : undefined;
     return (
         <Box
             sx={{
@@ -797,7 +930,14 @@ function Sidebar({
                                 key={f.id}
                                 selected={sameSelection(selection, candidate)}
                                 onClick={() => onSelect(candidate)}
-                                sx={{ py: 0.75 }}
+                                onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.dataTransfer.dropEffect = 'copy';
+                                    setDropTarget(`folder:${f.id}`);
+                                }}
+                                onDragLeave={() => setDropTarget(null)}
+                                onDrop={(e) => onDropOnFolder(f.id, e)}
+                                sx={{ py: 0.75, ...dropSx(`folder:${f.id}`) }}
                             >
                                 <ListItemIcon sx={{ minWidth: 36 }}>
                                     <Box sx={iconChipSx(accent.purple)}>
@@ -846,7 +986,14 @@ function Sidebar({
                             key={s.id}
                             selected={sameSelection(selection, candidate)}
                             onClick={() => onSelect(candidate)}
-                            sx={{ py: 0.75 }}
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                setDropTarget(`cloud:${s.id}`);
+                            }}
+                            onDragLeave={() => setDropTarget(null)}
+                            onDrop={(e) => onDropOnCloud(e)}
+                            sx={{ py: 0.75, ...dropSx(`cloud:${s.id}`) }}
                         >
                             <ListItemIcon sx={{ minWidth: 36 }}>
                                 <Box sx={iconChipSx(s.color)}>{s.icon}</Box>
@@ -891,14 +1038,17 @@ interface MapCardProps {
     map: MapInfo;
     onOpen: () => void;
     onMenuClick: (anchor: HTMLElement) => void;
+    onDragStart?: (e: React.DragEvent) => void;
 }
 
-function MapCard({ map, onOpen, onMenuClick }: MapCardProps) {
+function MapCard({ map, onOpen, onMenuClick, onDragStart }: MapCardProps) {
     const initial = map.title.charAt(0).toUpperCase() || '?';
     return (
         <Paper
             elevation={0}
             onClick={onOpen}
+            draggable={Boolean(onDragStart)}
+            onDragStart={onDragStart}
             sx={{
                 cursor: 'pointer',
                 overflow: 'hidden',
@@ -960,14 +1110,17 @@ interface LocalMapCardProps {
     map: LocalMapMetadata;
     onOpen: () => void;
     onMenuClick: (anchor: HTMLElement) => void;
+    onDragStart?: (e: React.DragEvent) => void;
 }
 
-function LocalMapCard({ map, onOpen, onMenuClick }: LocalMapCardProps) {
+function LocalMapCard({ map, onOpen, onMenuClick, onDragStart }: LocalMapCardProps) {
     const initial = map.title.charAt(0).toUpperCase() || '?';
     return (
         <Paper
             elevation={0}
             onClick={onOpen}
+            draggable={Boolean(onDragStart)}
+            onDragStart={onDragStart}
             sx={{
                 cursor: 'pointer',
                 overflow: 'hidden',

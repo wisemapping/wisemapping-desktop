@@ -1,8 +1,13 @@
 /**
  * Filesystem-backed CRUD for local maps. Mirrors wisemapping-desktop's
  * FileManager: one .wxml file per map, organized into folders. Files
- * live under `appDataDir()/local/<folderId>/<mapId>.wxml`.
+ * live under the user's Documents folder so they're discoverable from
+ * Finder / Explorer / Files:
  *
+ *   ~/Documents/WiseMapping/<folderId>/<mapId>.wxml         (macOS, Linux, Windows)
+ *   <app-sandbox>/Documents/WiseMapping/<folderId>/...      (iOS — Files app exposes the sandboxed Documents dir)
+ *
+ * Tauri's BaseDirectory.Document picks the right path on every target.
  * The folder *names* and IDs come from `localFolders.ts` (localStorage);
  * this module owns the actual file content. Map metadata (title) is
  * extracted from the central topic of each .wxml on read.
@@ -19,7 +24,8 @@ import {
     writeTextFile,
 } from '@tauri-apps/plugin-fs';
 
-const ROOT = 'local';
+const ROOT = 'WiseMapping';
+const BASE = BaseDirectory.Document;
 
 export interface LocalMapMetadata {
     id: string;
@@ -68,8 +74,8 @@ function unescapeXml(s: string): string {
 }
 
 async function ensureRoot(): Promise<void> {
-    if (!(await exists(ROOT, { baseDir: BaseDirectory.AppData }))) {
-        await mkdir(ROOT, { baseDir: BaseDirectory.AppData, recursive: true });
+    if (!(await exists(ROOT, { baseDir: BASE }))) {
+        await mkdir(ROOT, { baseDir: BASE, recursive: true });
     }
 }
 
@@ -78,31 +84,31 @@ export const localMapStore = {
     async ensureFolder(folderId: string): Promise<void> {
         await ensureRoot();
         const path = folderPath(folderId);
-        if (!(await exists(path, { baseDir: BaseDirectory.AppData }))) {
-            await mkdir(path, { baseDir: BaseDirectory.AppData, recursive: true });
+        if (!(await exists(path, { baseDir: BASE }))) {
+            await mkdir(path, { baseDir: BASE, recursive: true });
         }
     },
 
     async removeFolder(folderId: string): Promise<void> {
         const path = folderPath(folderId);
-        if (await exists(path, { baseDir: BaseDirectory.AppData })) {
-            await remove(path, { baseDir: BaseDirectory.AppData, recursive: true });
+        if (await exists(path, { baseDir: BASE })) {
+            await remove(path, { baseDir: BASE, recursive: true });
         }
     },
 
     async listMaps(folderId: string): Promise<LocalMapMetadata[]> {
         await this.ensureFolder(folderId);
-        const entries = await readDir(folderPath(folderId), { baseDir: BaseDirectory.AppData });
+        const entries = await readDir(folderPath(folderId), { baseDir: BASE });
         const wxml = entries.filter((e) => e.isFile && e.name?.endsWith('.wxml'));
         const out: LocalMapMetadata[] = [];
         for (const e of wxml) {
             const id = e.name!.slice(0, -'.wxml'.length);
             const path = mapPath(folderId, id);
             try {
-                const xml = await readTextFile(path, { baseDir: BaseDirectory.AppData });
+                const xml = await readTextFile(path, { baseDir: BASE });
                 let modified = 0;
                 try {
-                    const s = await stat(path, { baseDir: BaseDirectory.AppData });
+                    const s = await stat(path, { baseDir: BASE });
                     // s.mtime is a Date | null
                     modified = s.mtime ? new Date(s.mtime).getTime() : 0;
                 } catch {
@@ -117,12 +123,12 @@ export const localMapStore = {
     },
 
     async loadMapXml(folderId: string, mapId: string): Promise<string> {
-        return await readTextFile(mapPath(folderId, mapId), { baseDir: BaseDirectory.AppData });
+        return await readTextFile(mapPath(folderId, mapId), { baseDir: BASE });
     },
 
     async saveMapXml(folderId: string, mapId: string, xml: string): Promise<void> {
         await this.ensureFolder(folderId);
-        await writeTextFile(mapPath(folderId, mapId), xml, { baseDir: BaseDirectory.AppData });
+        await writeTextFile(mapPath(folderId, mapId), xml, { baseDir: BASE });
     },
 
     async createMap(folderId: string, title: string): Promise<LocalMapMetadata> {
@@ -131,7 +137,7 @@ export const localMapStore = {
         const xml = DEFAULT_XML(title);
         const path = mapPath(folderId, id);
         // `create` opens for writing and truncates if exists.
-        const file = await create(path, { baseDir: BaseDirectory.AppData });
+        const file = await create(path, { baseDir: BASE });
         await file.write(new TextEncoder().encode(xml));
         await file.close();
         return { id, folderId, title, modified: Date.now() };
@@ -139,8 +145,8 @@ export const localMapStore = {
 
     async deleteMap(folderId: string, mapId: string): Promise<void> {
         const path = mapPath(folderId, mapId);
-        if (await exists(path, { baseDir: BaseDirectory.AppData })) {
-            await remove(path, { baseDir: BaseDirectory.AppData });
+        if (await exists(path, { baseDir: BASE })) {
+            await remove(path, { baseDir: BASE });
         }
     },
 };
