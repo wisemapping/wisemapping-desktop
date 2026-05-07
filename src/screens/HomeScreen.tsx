@@ -168,29 +168,31 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                 <Grid container spacing={2}>
                     {filtered.map((map) => (
                         <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={map.id}>
-                            <Card>
+                            <Card sx={{ position: 'relative' }}>
                                 <CardActionArea onClick={() => onOpenMindmap(map.id)}>
                                     <CardContent>
-                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                            <Typography variant="subtitle1" sx={{ fontWeight: 600, flex: 1, mr: 1 }} noWrap>
-                                                {map.title}
-                                            </Typography>
-                                            <IconButton
-                                                size="small"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    e.preventDefault();
-                                                    setMenuAnchor({ el: e.currentTarget, map });
-                                                }}
-                                            >
-                                                <MoreVertIcon fontSize="small" />
-                                            </IconButton>
-                                        </Box>
+                                        <Typography
+                                            variant="subtitle1"
+                                            sx={{ fontWeight: 600, mr: 4 }}
+                                            noWrap
+                                        >
+                                            {map.title}
+                                        </Typography>
                                         <Typography variant="caption" color="text.secondary">
                                             Modified {new Date(map.lastModificationTime).toLocaleString()}
                                         </Typography>
                                     </CardContent>
                                 </CardActionArea>
+                                <IconButton
+                                    size="small"
+                                    sx={{ position: 'absolute', top: 8, right: 8 }}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setMenuAnchor({ el: e.currentTarget, map });
+                                    }}
+                                >
+                                    <MoreVertIcon fontSize="small" />
+                                </IconButton>
                             </Card>
                         </Grid>
                     ))}
