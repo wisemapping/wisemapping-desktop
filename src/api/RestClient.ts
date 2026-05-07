@@ -47,16 +47,17 @@ export default class RestClient implements Client {
         if (token && !headers.has('Authorization')) {
             headers.set('Authorization', `Bearer ${token}`);
         }
-        // Drop Origin/Referer so wise-api's Spring CORS filter treats this
-        // as a same-origin request. We're going through Tauri's Rust HTTP
-        // plugin (server-to-server), so browser-style CORS doesn't apply
-        // — but if the WebView leaks an Origin header through plugin-http
-        // the server still enforces its allowlist and rejects with
-        // "Invalid CORS request".
-        headers.delete('Origin');
-        headers.delete('origin');
-        headers.delete('Referer');
-        headers.delete('referer');
+        // Why we set Origin explicitly: @tauri-apps/plugin-http's JS
+        // wrapper internally does `new Request(input, init)` to validate
+        // the request, which auto-injects the WebView's Origin. The
+        // plugin then merges req.headers into ours (only for keys we
+        // haven't set), so Headers.delete('Origin') is reverted.
+        // Headers.set is also restricted on forbidden names when guard ==
+        // "request", but the plugin uses guard "none" via the standalone
+        // Headers constructor, so set() works here. Pinning Origin to
+        // baseUrl makes wise-api's Spring CORS filter accept the request
+        // (the deployed allowlist includes the API host itself).
+        headers.set('Origin', this.baseUrl);
 
         const url = `${this.baseUrl}${path}`;
 
