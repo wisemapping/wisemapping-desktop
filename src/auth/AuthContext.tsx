@@ -8,9 +8,11 @@ type Status = 'loading' | 'authenticated' | 'unauthenticated';
 interface AuthState {
     status: Status;
     account: AccountInfo | null;
+    sessionExpired: boolean;
     login(auth: JwtAuth): Promise<void>;
     logout(): Promise<void>;
     register(user: NewUser): Promise<void>;
+    acknowledgeSessionExpired(): void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -18,6 +20,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [status, setStatus] = useState<Status>('loading');
     const [account, setAccount] = useState<AccountInfo | null>(null);
+    const [sessionExpired, setSessionExpired] = useState(false);
 
     const refresh = useCallback(async () => {
         if (!tokenStore.get()) {
@@ -42,6 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             tokenStore.clear();
             setAccount(null);
             setStatus('unauthenticated');
+            setSessionExpired(true);
         });
         const unsubToken = tokenStore.subscribe((token) => {
             if (!token) {
@@ -58,10 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const login = useCallback(
         async (auth: JwtAuth) => {
             await apiClient.login(auth);
+            setSessionExpired(false);
             await refresh();
         },
         [refresh],
     );
+
+    const acknowledgeSessionExpired = useCallback(() => {
+        setSessionExpired(false);
+    }, []);
 
     const logout = useCallback(async () => {
         await apiClient.logout();
@@ -74,7 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, []);
 
     return (
-        <AuthContext.Provider value={{ status, account, login, logout, register }}>
+        <AuthContext.Provider
+            value={{ status, account, sessionExpired, login, logout, register, acknowledgeSessionExpired }}
+        >
             {children}
         </AuthContext.Provider>
     );

@@ -3,6 +3,7 @@ import type {
     AccountInfo,
     BasicMapInfo,
     ErrorInfo,
+    ForgotPasswordResult,
     ImportMapInfo,
     JwtAuth,
     LoginErrorInfo,
@@ -145,6 +146,19 @@ export class WiseMappingClient {
             headers: { 'Content-Type': 'application/xml' },
         });
         return resourceIdFromHeaders(response);
+    }
+
+    async resetPassword(email: string): Promise<ForgotPasswordResult> {
+        try {
+            const response = await this.axios.put(
+                `/api/restful/users/resetPassword?email=${encodeURIComponent(email)}`,
+                null,
+                { headers: { 'Content-Type': 'application/json' } },
+            );
+            return { action: response.data.action };
+        } catch (error) {
+            throw parseError(error);
+        }
     }
 
     async updateStarred(id: number, starred: boolean): Promise<void> {

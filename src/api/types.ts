@@ -62,3 +62,9 @@ export type ErrorInfo = {
 export type LoginErrorInfo = ErrorInfo & {
     code?: number;
 };
+
+export type ForgotPasswordAction = 'EMAIL_SENT' | 'OAUTH2_USER';
+
+export type ForgotPasswordResult = {
+    action: ForgotPasswordAction;
+};

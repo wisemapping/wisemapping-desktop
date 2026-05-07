@@ -6,6 +6,7 @@ import {
     Card,
     CardContent,
     CircularProgress,
+    Link,
     Stack,
     TextField,
     Typography,
@@ -13,7 +14,12 @@ import {
 import { useAuth } from './AuthContext';
 import type { LoginErrorInfo } from '../api/types';
 
-export default function LoginScreen() {
+interface Props {
+    onSwitchToSignup: () => void;
+    onSwitchToForgot: () => void;
+}
+
+export default function LoginScreen({ onSwitchToSignup, onSwitchToForgot }: Props) {
     const { login } = useAuth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -75,6 +81,14 @@ export default function LoginScreen() {
                             >
                                 {submitting ? <CircularProgress size={24} /> : 'Sign in'}
                             </Button>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                                <Link component="button" type="button" onClick={onSwitchToForgot} variant="body2">
+                                    Forgot password?
+                                </Link>
+                                <Link component="button" type="button" onClick={onSwitchToSignup} variant="body2">
+                                    Create account
+                                </Link>
+                            </Box>
                         </Stack>
                     </form>
                 </CardContent>

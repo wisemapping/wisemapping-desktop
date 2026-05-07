@@ -3,7 +3,7 @@ import { IntlProvider } from 'react-intl';
 import { Box, CircularProgress, CssBaseline, ThemeProvider } from '@mui/material';
 import { createAppTheme } from './theme';
 import { useAuth } from './auth/AuthContext';
-import LoginScreen from './auth/LoginScreen';
+import AuthGate from './auth/AuthGate';
 import HomeScreen from './screens/HomeScreen';
 import EditorScreen from './screens/EditorScreen';
 
@@ -53,7 +53,7 @@ function App() {
             );
         }
         if (auth.status === 'unauthenticated') {
-            return <LoginScreen />;
+            return <AuthGate />;
         }
         if (state.screen === 'editor' && state.currentMindmapId !== undefined) {
             return (
