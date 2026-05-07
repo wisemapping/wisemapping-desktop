@@ -26,3 +26,11 @@ src-tauri/Cargo.lock
 
 # Local packed deps from setup-local.sh
 *.tgz
+
+# Tauri iOS / Android generated artifacts
+src-tauri/gen/apple/Pods
+src-tauri/gen/apple/build
+src-tauri/gen/apple/Externals
+src-tauri/gen/android/build
+src-tauri/gen/android/.gradle
+src-tauri/gen/android/app/build
