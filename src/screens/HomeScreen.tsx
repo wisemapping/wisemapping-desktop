@@ -12,6 +12,7 @@ import {
     IconButton,
     InputAdornment,
     InputBase,
+    Link,
     List,
     ListItemButton,
     ListItemIcon,
@@ -92,12 +93,13 @@ const MAPS_KEY = ['maps'];
 export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }: HomeScreenProps) {
     const theme = useTheme();
     const isWide = useMediaQuery(theme.breakpoints.up('md'));
-    const { account, logout } = useAuth();
+    const { account, logout, isGuest, exitGuestMode } = useAuth();
     const queryClient = useQueryClient();
 
     const mapsQuery = useQuery<MapInfo[], Error>({
         queryKey: MAPS_KEY,
         queryFn: () => apiClient.fetchAllMaps(),
+        enabled: !isGuest,
     });
 
     const createMutation = useMutation({
@@ -250,6 +252,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     }, [localMapsQuery.data, search]);
 
     const cloudCounts = useMemo<Record<CloudSectionId, number>>(() => {
+        if (isGuest) return { all: 0, recents: 0, shared: 0, favorites: 0 };
         const list = mapsQuery.data ?? [];
         const recentsCutoff = Date.now() - RECENTS_WINDOW_MS;
         return {
@@ -258,7 +261,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
             shared: list.filter((m) => m.role !== 'owner').length,
             favorites: list.filter((m) => m.starred).length,
         };
-    }, [mapsQuery.data]);
+    }, [mapsQuery.data, isGuest]);
 
     const visibleMaps = useMemo<MapInfo[]>(() => {
         if (!selection) return [];
@@ -367,6 +370,14 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                     setDropTarget={setDropTarget}
                     onDropOnFolder={handleDropOnFolder}
                     onDropOnCloud={handleDropOnCloud}
+                    isGuest={isGuest}
+                    onSignIn={exitGuestMode}
+                    onCloudClickWhileGuest={() =>
+                        setToast({
+                            message: 'Sign in to access cloud features.',
+                            severity: 'error',
+                        })
+                    }
                 />
             )}
 
@@ -521,11 +532,29 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                             </List>
 
                             <SectionHeader label="Cloud" />
+                            {isGuest && (
+                                <Alert severity="info" icon={false} sx={{ mb: 1 }}>
+                                    Cloud sync is off — you&rsquo;re using WiseMapping offline.{' '}
+                                    <Link
+                                        component="button"
+                                        type="button"
+                                        onClick={() => exitGuestMode()}
+                                        variant="body2"
+                                    >
+                                        Sign in
+                                    </Link>
+                                </Alert>
+                            )}
                             <List sx={{ bgcolor: 'background.paper', borderRadius: 2, p: 1 }}>
                                 {CLOUD_SECTIONS.map((s, i) => (
                                     <ListItemButton
                                         key={s.id}
-                                        onClick={() => setSelection({ kind: 'cloud', id: s.id })}
+                                        onClick={() =>
+                                            isGuest
+                                                ? setToast({ message: 'Sign in to access cloud features.', severity: 'error' })
+                                                : setSelection({ kind: 'cloud', id: s.id })
+                                        }
+                                        disabled={isGuest}
                                         sx={{
                                             mx: 0,
                                             borderRadius: 0,
@@ -857,6 +886,9 @@ interface SidebarProps {
     setDropTarget: (id: string | null) => void;
     onDropOnFolder: (folderId: string, e: React.DragEvent) => void;
     onDropOnCloud: (e: React.DragEvent) => void;
+    isGuest: boolean;
+    onSignIn: () => void;
+    onCloudClickWhileGuest: () => void;
 }
 
 function Sidebar({
@@ -876,6 +908,9 @@ function Sidebar({
     setDropTarget,
     onDropOnFolder,
     onDropOnCloud,
+    isGuest,
+    onSignIn,
+    onCloudClickWhileGuest,
 }: SidebarProps) {
     const dropSx = (id: string) =>
         dropTarget === id
@@ -985,14 +1020,19 @@ function Sidebar({
                         <ListItemButton
                             key={s.id}
                             selected={sameSelection(selection, candidate)}
-                            onClick={() => onSelect(candidate)}
+                            onClick={() => (isGuest ? onCloudClickWhileGuest() : onSelect(candidate))}
+                            disabled={isGuest}
                             onDragOver={(e) => {
+                                if (isGuest) return;
                                 e.preventDefault();
                                 e.dataTransfer.dropEffect = 'move';
                                 setDropTarget(`cloud:${s.id}`);
                             }}
                             onDragLeave={() => setDropTarget(null)}
-                            onDrop={(e) => onDropOnCloud(e)}
+                            onDrop={(e) => {
+                                if (isGuest) return;
+                                onDropOnCloud(e);
+                            }}
                             sx={{ py: 0.75, ...dropSx(`cloud:${s.id}`) }}
                         >
                             <ListItemIcon sx={{ minWidth: 36 }}>
@@ -1012,23 +1052,49 @@ function Sidebar({
 
             <Box sx={{ flex: 1 }} />
             <Box sx={{ p: 2 }}>
-                {accountEmail && (
-                    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mb: 1 }}>
-                        {accountEmail}
-                    </Typography>
+                {isGuest ? (
+                    <>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                            Offline — no cloud sync.
+                        </Typography>
+                        <Button
+                            onClick={onSignIn}
+                            variant="contained"
+                            size="small"
+                            fullWidth
+                            sx={{ mb: 1 }}
+                        >
+                            Sign in
+                        </Button>
+                        <Box sx={{ display: 'flex', gap: 0.5 }}>
+                            <Tooltip title={isDarkMode ? 'Switch to light' : 'Switch to dark'}>
+                                <IconButton size="small" onClick={onToggleTheme}>
+                                    {isDarkMode ? <Brightness7 fontSize="small" /> : <Brightness4 fontSize="small" />}
+                                </IconButton>
+                            </Tooltip>
+                        </Box>
+                    </>
+                ) : (
+                    <>
+                        {accountEmail && (
+                            <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mb: 1 }}>
+                                {accountEmail}
+                            </Typography>
+                        )}
+                        <Box sx={{ display: 'flex', gap: 0.5 }}>
+                            <Tooltip title={isDarkMode ? 'Switch to light' : 'Switch to dark'}>
+                                <IconButton size="small" onClick={onToggleTheme}>
+                                    {isDarkMode ? <Brightness7 fontSize="small" /> : <Brightness4 fontSize="small" />}
+                                </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Sign out">
+                                <IconButton size="small" onClick={onLogout}>
+                                    <LogoutIcon fontSize="small" />
+                                </IconButton>
+                            </Tooltip>
+                        </Box>
+                    </>
                 )}
-                <Box sx={{ display: 'flex', gap: 0.5 }}>
-                    <Tooltip title={isDarkMode ? 'Switch to light' : 'Switch to dark'}>
-                        <IconButton size="small" onClick={onToggleTheme}>
-                            {isDarkMode ? <Brightness7 fontSize="small" /> : <Brightness4 fontSize="small" />}
-                        </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Sign out">
-                        <IconButton size="small" onClick={onLogout}>
-                            <LogoutIcon fontSize="small" />
-                        </IconButton>
-                    </Tooltip>
-                </Box>
             </Box>
         </Box>
     );

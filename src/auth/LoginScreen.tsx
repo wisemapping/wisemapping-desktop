@@ -6,6 +6,7 @@ import {
     Card,
     CardContent,
     CircularProgress,
+    Divider,
     Link,
     Stack,
     TextField,
@@ -29,7 +30,7 @@ const openExternal = async (url: string) => {
 };
 
 export default function LoginScreen() {
-    const { login } = useAuth();
+    const { login, enterGuestMode } = useAuth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [submitting, setSubmitting] = useState(false);
@@ -51,13 +52,13 @@ export default function LoginScreen() {
 
     return (
         <Box sx={pageSx}>
-            <Card sx={{ width: '100%', maxWidth: 420 }}>
+            <Card sx={{ width: '100%', maxWidth: 460 }}>
                 <CardContent>
                     <Typography variant="h4" sx={{ mb: 2, textAlign: 'center' }}>
                         WiseMapping
                     </Typography>
                     <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
-                        Sign in to access your mind maps.
+                        Sign in to sync your mind maps across devices.
                     </Typography>
                     <form onSubmit={onSubmit}>
                         <Stack spacing={2}>
@@ -110,6 +111,34 @@ export default function LoginScreen() {
                             </Box>
                         </Stack>
                     </form>
+
+                    <Divider sx={{ my: 3 }}>or</Divider>
+
+                    <Alert severity="info" icon={false} sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                            Try without an account
+                        </Typography>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                            You can use WiseMapping offline — your maps live in
+                            <strong> ~/Documents/WiseMapping</strong>. Cloud features
+                            (sync across devices, sharing, recents on every device,
+                            stars) stay disabled.
+                        </Typography>
+                        <Typography variant="body2">
+                            We recommend creating a free account so your work is
+                            backed up and ready on every device. You can sign up
+                            any time later.
+                        </Typography>
+                    </Alert>
+
+                    <Button
+                        onClick={() => enterGuestMode()}
+                        variant="outlined"
+                        fullWidth
+                        size="large"
+                    >
+                        Continue without account
+                    </Button>
                 </CardContent>
             </Card>
         </Box>
@@ -123,4 +152,5 @@ const pageSx = {
     minHeight: '100vh',
     bgcolor: 'background.default',
     p: 2,
+    overflowY: 'auto',
 };

@@ -54,7 +54,7 @@ function App() {
                 </Box>
             );
         }
-        if (auth.status === 'unauthenticated') {
+        if (auth.status === 'unauthenticated' && !auth.isGuest) {
             return <AuthGate />;
         }
         if (state.screen === 'editor' && state.currentMap) {

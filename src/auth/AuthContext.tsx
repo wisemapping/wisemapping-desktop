@@ -5,14 +5,20 @@ import { tokenStore } from './tokenStore';
 
 type Status = 'loading' | 'authenticated' | 'unauthenticated';
 
+const GUEST_KEY = 'wisemapping.guest';
+
 interface AuthState {
     status: Status;
     account: AccountInfo | null;
     sessionExpired: boolean;
+    /** True when the user chose "Skip login" — cloud features are disabled but the local store stays usable. */
+    isGuest: boolean;
     login(auth: JwtAuth): Promise<void>;
     logout(): Promise<void>;
     register(user: NewUser): Promise<void>;
     acknowledgeSessionExpired(): void;
+    enterGuestMode(): void;
+    exitGuestMode(): void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -21,6 +27,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [status, setStatus] = useState<Status>('loading');
     const [account, setAccount] = useState<AccountInfo | null>(null);
     const [sessionExpired, setSessionExpired] = useState(false);
+    const [isGuest, setIsGuest] = useState<boolean>(() => localStorage.getItem(GUEST_KEY) === 'true');
+
+    const enterGuestMode = useCallback(() => {
+        localStorage.setItem(GUEST_KEY, 'true');
+        setIsGuest(true);
+    }, []);
+    const exitGuestMode = useCallback(() => {
+        localStorage.removeItem(GUEST_KEY);
+        setIsGuest(false);
+    }, []);
 
     const refresh = useCallback(async () => {
         if (!tokenStore.get()) {
@@ -63,6 +79,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         async (auth: JwtAuth) => {
             await apiClient.login(auth);
             setSessionExpired(false);
+            // Logging in promotes the user out of guest mode.
+            localStorage.removeItem(GUEST_KEY);
+            setIsGuest(false);
             await refresh();
         },
         [refresh],
@@ -84,7 +103,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return (
         <AuthContext.Provider
-            value={{ status, account, sessionExpired, login, logout, register, acknowledgeSessionExpired }}
+            value={{
+                status,
+                account,
+                sessionExpired,
+                isGuest,
+                login,
+                logout,
+                register,
+                acknowledgeSessionExpired,
+                enterGuestMode,
+                exitGuestMode,
+            }}
         >
             {children}
         </AuthContext.Provider>
