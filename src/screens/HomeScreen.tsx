@@ -28,6 +28,7 @@ import {
     useTheme,
 } from '@mui/material';
 import {
+    AccountTreeRounded,
     Add as AddIcon,
     ArrowBackRounded as BackIcon,
     Brightness4,
@@ -112,14 +113,29 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
 
     const deleteMutation = useMutation({
         mutationFn: (id: number) => apiClient.deleteMap(id),
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: MAPS_KEY }),
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: MAPS_KEY });
+            await queryClient.refetchQueries({ queryKey: MAPS_KEY });
+            setToast({ message: 'Mindmap deleted.', severity: 'success' });
+        },
+        onError: (err) => {
+            console.error('Delete failed:', err);
+            setToast({ message: `Delete failed: ${(err as Error).message ?? err}`, severity: 'error' });
+        },
     });
 
     const deleteLocalMutation = useMutation({
         mutationFn: ({ folderId, mapId }: { folderId: string; mapId: string }) =>
             localMapStore.deleteMap(folderId, mapId),
-        onSuccess: (_data, vars) => {
+        onSuccess: async (_data, vars) => {
             invalidateLocalCountsAndFolder(vars.folderId);
+            await queryClient.refetchQueries({ queryKey: ['localMaps', vars.folderId] });
+            await queryClient.refetchQueries({ queryKey: ['localFolderCounts'] });
+            setToast({ message: 'Local mindmap deleted.', severity: 'success' });
+        },
+        onError: (err) => {
+            console.error('Local delete failed:', err);
+            setToast({ message: `Local delete failed: ${(err as Error).message ?? err}`, severity: 'error' });
         },
     });
 
@@ -781,7 +797,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                             InputProps={{
                                 startAdornment: (
                                     <InputAdornment position="start">
-                                        <FolderIcon sx={{ color: 'text.secondary' }} />
+                                        <AccountTreeRounded sx={{ color: 'text.secondary' }} />
                                     </InputAdornment>
                                 ),
                             }}
