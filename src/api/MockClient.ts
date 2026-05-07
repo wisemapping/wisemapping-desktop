@@ -164,6 +164,24 @@ export default class MockClient implements Client {
         return id;
     }
 
+    async loadMapXml(id: number): Promise<string> {
+        await sleep(FAKE_LATENCY_MS);
+        const m = this.maps.get(id);
+        if (!m) throw new Error(`Map ${id} not found`);
+        return m.xml;
+    }
+
+    async saveMapXml(id: number, xml: string): Promise<void> {
+        await sleep(50);
+        const m = this.maps.get(id);
+        if (!m) throw new Error(`Map ${id} not found`);
+        m.xml = xml;
+        m.info.lastModificationTime = new Date().toISOString();
+        // Pull the central topic text out of the XML to keep the home-list title in sync.
+        const match = xml.match(/<topic[^>]*central="true"[^>]*text="([^"]*)"/);
+        if (match) m.info.title = match[1];
+    }
+
     async updateStarred(id: number, starred: boolean): Promise<void> {
         await sleep(FAKE_LATENCY_MS);
         const m = this.maps.get(id);

@@ -162,6 +162,21 @@ export default class RestClient implements Client {
         }
     }
 
+    async loadMapXml(id: number): Promise<string> {
+        const response = await this.axios.get(`/api/restful/maps/${id}/document/xml`, {
+            headers: { Accept: 'application/xml, text/xml, */*' },
+            responseType: 'text',
+            transformResponse: (v) => v,
+        });
+        return String(response.data);
+    }
+
+    async saveMapXml(id: number, xml: string): Promise<void> {
+        await this.axios.put(`/api/restful/maps/${id}/document/xml`, xml, {
+            headers: { 'Content-Type': 'application/xml' },
+        });
+    }
+
     async updateStarred(id: number, starred: boolean): Promise<void> {
         await this.axios.put(`/api/restful/maps/${id}/starred`, String(starred), {
             headers: { 'Content-Type': 'text/plain' },

@@ -1,14 +1,13 @@
 import { useEffect, useMemo } from 'react';
 import Editor, { useEditor } from '@wisemapping/editor';
 import type { EditorRenderMode } from '@wisemapping/editor';
-import { RESTPersistenceManager } from '@wisemapping/mindplot';
 import { Box, CircularProgress } from '@mui/material';
 import { IntlProvider } from 'react-intl';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api';
-import { tokenStore } from '../auth/tokenStore';
 import { useAuth } from '../auth/AuthContext';
 import { MapInfoImpl } from '../persistence/MapInfoImpl';
+import { MobilePersistenceManager } from '../persistence/MobilePersistenceManager';
 
 interface EditorScreenProps {
     mindmapId: number;
@@ -52,15 +51,7 @@ export default function EditorScreen({ mindmapId, onBack, isDarkMode }: EditorSc
         },
     });
 
-    const persistenceManager = useMemo(() => {
-        const base = apiClient.baseUrl;
-        return new RESTPersistenceManager({
-            documentUrl: `${base}/api/restful/maps/{id}/document`,
-            revertUrl: `${base}/api/restful/maps/{id}/history/{hid}`,
-            lockUrl: `${base}/api/restful/maps/{id}/lock`,
-            jwt: tokenStore.get() ?? undefined,
-        });
-    }, [mindmapId]);
+    const persistenceManager = useMemo(() => new MobilePersistenceManager(apiClient), [mindmapId]);
 
     if (mapQuery.isLoading || !mapQuery.data) {
         return (
@@ -98,7 +89,7 @@ export default function EditorScreen({ mindmapId, onBack, isDarkMode }: EditorSc
 
 interface EditorContentProps {
     mapInfo: MapInfoImpl;
-    persistenceManager: InstanceType<typeof RESTPersistenceManager>;
+    persistenceManager: MobilePersistenceManager;
     onBack: () => void;
 }
 

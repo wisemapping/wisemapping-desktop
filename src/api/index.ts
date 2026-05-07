@@ -48,6 +48,11 @@ export default interface Client {
     importMap(model: ImportMapInfo): Promise<number>;
     updateStarred(id: number, starred: boolean): Promise<void>;
 
+    /** Fetch the raw XML document of a single map. */
+    loadMapXml(id: number): Promise<string>;
+    /** Replace the XML document of a single map. */
+    saveMapXml(id: number, xml: string): Promise<void>;
+
     resetPassword(email: string): Promise<ForgotPasswordResult>;
 
     /**
