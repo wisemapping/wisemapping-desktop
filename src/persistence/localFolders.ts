@@ -22,15 +22,29 @@ export interface LocalFolder {
 type Listener = (folders: LocalFolder[]) => void;
 const listeners = new Set<Listener>();
 
+const DEFAULT_FOLDER_NAME = 'My Maps';
+
 function read(): LocalFolder[] {
     try {
         const raw = localStorage.getItem(KEY);
-        if (!raw) return [];
-        const parsed = JSON.parse(raw) as LocalFolder[];
-        return Array.isArray(parsed) ? parsed : [];
+        if (raw) {
+            const parsed = JSON.parse(raw) as LocalFolder[];
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
     } catch {
-        return [];
+        // fall through to seed
     }
+    // First boot (or corrupted/empty store): seed one default folder so
+    // the LOCAL section isn't empty out of the box.
+    const seeded: LocalFolder[] = [
+        {
+            id: `local-${Date.now()}-default`,
+            name: DEFAULT_FOLDER_NAME,
+            mapIds: [],
+        },
+    ];
+    localStorage.setItem(KEY, JSON.stringify(seeded));
+    return seeded;
 }
 
 function write(folders: LocalFolder[]): void {
