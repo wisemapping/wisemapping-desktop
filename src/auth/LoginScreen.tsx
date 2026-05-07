@@ -11,15 +11,24 @@ import {
     TextField,
     Typography,
 } from '@mui/material';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { useAuth } from './AuthContext';
+import { apiClient } from '../api/client';
 import type { LoginErrorInfo } from '../api/types';
 
-interface Props {
-    onSwitchToSignup: () => void;
-    onSwitchToForgot: () => void;
-}
+const REGISTRATION_URL = `${apiClient.baseUrl}/c/registration`;
+const FORGOT_PASSWORD_URL = `${apiClient.baseUrl}/c/forgot-password`;
 
-export default function LoginScreen({ onSwitchToSignup, onSwitchToForgot }: Props) {
+const openExternal = async (url: string) => {
+    try {
+        await openUrl(url);
+    } catch {
+        // Fallback for non-Tauri (browser dev) contexts.
+        window.open(url, '_blank', 'noopener,noreferrer');
+    }
+};
+
+export default function LoginScreen() {
     const { login } = useAuth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -82,10 +91,20 @@ export default function LoginScreen({ onSwitchToSignup, onSwitchToForgot }: Prop
                                 {submitting ? <CircularProgress size={24} /> : 'Sign in'}
                             </Button>
                             <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                                <Link component="button" type="button" onClick={onSwitchToForgot} variant="body2">
+                                <Link
+                                    component="button"
+                                    type="button"
+                                    onClick={() => openExternal(FORGOT_PASSWORD_URL)}
+                                    variant="body2"
+                                >
                                     Forgot password?
                                 </Link>
-                                <Link component="button" type="button" onClick={onSwitchToSignup} variant="body2">
+                                <Link
+                                    component="button"
+                                    type="button"
+                                    onClick={() => openExternal(REGISTRATION_URL)}
+                                    variant="body2"
+                                >
                                     Create account
                                 </Link>
                             </Box>
