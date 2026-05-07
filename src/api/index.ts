@@ -57,7 +57,8 @@ export default interface Client {
     onSessionExpired(handler: () => void): () => void;
 }
 
-const useMock = String(import.meta.env.VITE_WISEMAPPING_USE_MOCK ?? '').toLowerCase() === 'true';
+// Mock is the default; set VITE_WISEMAPPING_USE_MOCK=false to hit the real REST backend.
+const useMock = String(import.meta.env.VITE_WISEMAPPING_USE_MOCK ?? 'true').toLowerCase() !== 'false';
 
 function buildClient(): Client {
     if (useMock) {
