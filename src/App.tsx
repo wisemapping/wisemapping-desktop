@@ -17,7 +17,8 @@ interface AppState {
 const getInitialThemeMode = (): 'light' | 'dark' => {
     const saved = localStorage.getItem('theme-variant');
     if (saved === 'light' || saved === 'dark') return saved;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    // Default to dark to match the Freeform-style design language.
+    return 'dark';
 };
 
 function App() {

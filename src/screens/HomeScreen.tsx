@@ -1,14 +1,8 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
-    Alert,
-    AppBar,
     Box,
     Button,
-    Card,
-    CardActionArea,
-    CardContent,
     CircularProgress,
-    Container,
     Dialog,
     DialogActions,
     DialogContent,
@@ -16,25 +10,41 @@ import {
     Grid,
     IconButton,
     InputAdornment,
+    InputBase,
+    List,
+    ListItemButton,
+    ListItemIcon,
+    ListItemText,
     Menu,
     MenuItem,
+    Paper,
     TextField,
-    Toolbar,
     Tooltip,
     Typography,
+    useMediaQuery,
+    useTheme,
 } from '@mui/material';
 import {
     Add as AddIcon,
+    ArrowBackRounded as BackIcon,
     Brightness4,
     Brightness7,
+    ChevronRightRounded as ChevronRightIcon,
+    FavoriteRounded as FavoriteIcon,
+    FolderRounded as FolderIcon,
+    GridViewRounded as GridIcon,
     Logout as LogoutIcon,
-    MoreVert as MoreVertIcon,
+    MoreVertRounded as MoreVertIcon,
+    PeopleRounded as PeopleIcon,
+    Schedule as ScheduleIcon,
     Search as SearchIcon,
+    ViewListRounded as ListIcon,
 } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api';
 import type { MapInfo } from '../api';
 import { useAuth } from '../auth/AuthContext';
+import { accent } from '../theme';
 
 interface HomeScreenProps {
     onOpenMindmap: (id: number) => void;
@@ -42,9 +52,29 @@ interface HomeScreenProps {
     onToggleTheme: () => void;
 }
 
+type Section = 'all' | 'recents' | 'shared' | 'favorites';
+type ViewMode = 'grid' | 'list';
+
+const SECTIONS: { id: Section; label: string; icon: React.ReactNode; color: string }[] = [
+    { id: 'all', label: 'All Maps', icon: <FolderIcon />, color: accent.blue },
+    { id: 'recents', label: 'Recents', icon: <ScheduleIcon />, color: accent.orange },
+    { id: 'shared', label: 'Shared', icon: <PeopleIcon />, color: accent.blue },
+    { id: 'favorites', label: 'Favorites', icon: <FavoriteIcon />, color: accent.red },
+];
+
+const SECTION_TITLES: Record<Section, string> = {
+    all: 'All Maps',
+    recents: 'Recents',
+    shared: 'Shared',
+    favorites: 'Favorites',
+};
+
+const RECENTS_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAPS_KEY = ['maps'];
 
 export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }: HomeScreenProps) {
+    const theme = useTheme();
+    const isWide = useMediaQuery(theme.breakpoints.up('md'));
     const { account, logout } = useAuth();
     const queryClient = useQueryClient();
 
@@ -66,18 +96,41 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         onSuccess: () => queryClient.invalidateQueries({ queryKey: MAPS_KEY }),
     });
 
+    // On narrow screens (phone) the home shows the section list first; the
+    // user drills down into a section, then can come back. On wide screens
+    // (tablet / desktop) the sidebar is always visible — section state
+    // doubles as "currently active section".
+    const [section, setSection] = useState<Section | null>(isWide ? 'all' : null);
+    const [view, setView] = useState<ViewMode>('grid');
     const [search, setSearch] = useState('');
     const [createOpen, setCreateOpen] = useState(false);
     const [newTitle, setNewTitle] = useState('New Mindmap');
     const [toDelete, setToDelete] = useState<MapInfo | null>(null);
     const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; map: MapInfo } | null>(null);
 
-    const filtered = useMemo(() => {
+    const sectionCounts = useMemo<Record<Section, number>>(() => {
         const list = mapsQuery.data ?? [];
-        if (!search.trim()) return list;
-        const q = search.toLowerCase();
-        return list.filter((m) => m.title.toLowerCase().includes(q));
-    }, [mapsQuery.data, search]);
+        const recentsCutoff = Date.now() - RECENTS_WINDOW_MS;
+        return {
+            all: list.length,
+            recents: list.filter((m) => Date.parse(m.lastModificationTime) >= recentsCutoff).length,
+            shared: list.filter((m) => m.role !== 'owner').length,
+            favorites: list.filter((m) => m.starred).length,
+        };
+    }, [mapsQuery.data]);
+
+    const visibleMaps = useMemo(() => {
+        let list = mapsQuery.data ?? [];
+        const recentsCutoff = Date.now() - RECENTS_WINDOW_MS;
+        if (section === 'recents') list = list.filter((m) => Date.parse(m.lastModificationTime) >= recentsCutoff);
+        if (section === 'shared') list = list.filter((m) => m.role !== 'owner');
+        if (section === 'favorites') list = list.filter((m) => m.starred);
+        if (search.trim()) {
+            const q = search.toLowerCase();
+            list = list.filter((m) => m.title.toLowerCase().includes(q));
+        }
+        return list;
+    }, [mapsQuery.data, section, search]);
 
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
@@ -92,112 +145,216 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         setToDelete(null);
     };
 
+    if (mapsQuery.isLoading) {
+        return (
+            <Box sx={fullScreenCenterSx}>
+                <CircularProgress />
+            </Box>
+        );
+    }
+
+    // Phone, no section selected: show the section list as a standalone screen.
+    const showingSectionList = !isWide && section === null;
+
     return (
-        <Box sx={{ bgcolor: 'background.default', minHeight: '100vh' }}>
-            <AppBar position="static" elevation={0}>
-                <Toolbar>
-                    <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 700, color: 'primary.main' }}>
-                        WiseMapping
-                    </Typography>
-                    {account && (
-                        <Typography variant="body2" sx={{ mr: 2, display: { xs: 'none', sm: 'block' } }}>
-                            {account.email}
-                        </Typography>
+        <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
+            {/* Sidebar — wide screens only */}
+            {isWide && (
+                <Sidebar
+                    section={section ?? 'all'}
+                    onSelect={setSection}
+                    counts={sectionCounts}
+                    isDarkMode={isDarkMode}
+                    onToggleTheme={onToggleTheme}
+                    onLogout={() => logout()}
+                    accountEmail={account?.email}
+                />
+            )}
+
+            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                {/* Toolbar */}
+                <Box
+                    sx={{
+                        height: 52,
+                        px: 2,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1,
+                    }}
+                >
+                    {!isWide && section !== null && (
+                        <IconButton size="small" onClick={() => setSection(null)} aria-label="Back">
+                            <BackIcon />
+                        </IconButton>
                     )}
-                    <Tooltip title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}>
-                        <IconButton onClick={onToggleTheme} color="inherit">
-                            {isDarkMode ? <Brightness7 /> : <Brightness4 />}
-                        </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Sign out">
-                        <IconButton onClick={() => logout()} color="inherit">
-                            <LogoutIcon />
-                        </IconButton>
-                    </Tooltip>
-                </Toolbar>
-            </AppBar>
-
-            <Container maxWidth="lg" sx={{ py: 3 }}>
-                <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
-                    <TextField
-                        placeholder="Search mindmaps"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        size="small"
-                        sx={{ flex: 1, minWidth: 240 }}
-                        InputProps={{
-                            startAdornment: (
-                                <InputAdornment position="start">
-                                    <SearchIcon fontSize="small" />
-                                </InputAdornment>
-                            ),
-                        }}
-                    />
-                    <Button
-                        variant="contained"
-                        startIcon={<AddIcon />}
-                        onClick={() => {
-                            setNewTitle('New Mindmap');
-                            setCreateOpen(true);
-                        }}
-                    >
-                        New
-                    </Button>
-                </Box>
-
-                {mapsQuery.isLoading && (
-                    <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-                        <CircularProgress />
-                    </Box>
-                )}
-
-                {mapsQuery.isError && (
-                    <Alert severity="error" sx={{ mb: 2 }}>
-                        Failed to load mindmaps: {mapsQuery.error.message}
-                    </Alert>
-                )}
-
-                {mapsQuery.isSuccess && filtered.length === 0 && (
-                    <Box sx={{ textAlign: 'center', py: 8 }}>
-                        <Typography variant="h6" color="text.secondary">
-                            {search ? 'No mindmaps match your search.' : 'No mindmaps yet — create your first one.'}
-                        </Typography>
-                    </Box>
-                )}
-
-                <Grid container spacing={2}>
-                    {filtered.map((map) => (
-                        <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={map.id}>
-                            <Card sx={{ position: 'relative' }}>
-                                <CardActionArea onClick={() => onOpenMindmap(map.id)}>
-                                    <CardContent>
-                                        <Typography
-                                            variant="subtitle1"
-                                            sx={{ fontWeight: 600, mr: 4 }}
-                                            noWrap
-                                        >
-                                            {map.title}
-                                        </Typography>
-                                        <Typography variant="caption" color="text.secondary">
-                                            Modified {new Date(map.lastModificationTime).toLocaleString()}
-                                        </Typography>
-                                    </CardContent>
-                                </CardActionArea>
+                    <Box sx={{ flex: 1 }} />
+                    {!showingSectionList && (
+                        <>
+                            <Tooltip title="New mindmap">
                                 <IconButton
                                     size="small"
-                                    sx={{ position: 'absolute', top: 8, right: 8 }}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setMenuAnchor({ el: e.currentTarget, map });
+                                    onClick={() => {
+                                        setNewTitle('New Mindmap');
+                                        setCreateOpen(true);
                                     }}
                                 >
-                                    <MoreVertIcon fontSize="small" />
+                                    <AddIcon />
                                 </IconButton>
-                            </Card>
-                        </Grid>
-                    ))}
-                </Grid>
-            </Container>
+                            </Tooltip>
+                            {isWide && (
+                                <Box sx={{ display: 'flex', borderRadius: 1.5, bgcolor: 'action.hover', p: 0.25, ml: 1 }}>
+                                    <IconButton size="small" onClick={() => setView('grid')} sx={viewToggleSx(view === 'grid')}>
+                                        <GridIcon fontSize="small" />
+                                    </IconButton>
+                                    <IconButton size="small" onClick={() => setView('list')} sx={viewToggleSx(view === 'list')}>
+                                        <ListIcon fontSize="small" />
+                                    </IconButton>
+                                </Box>
+                            )}
+                            <Paper
+                                elevation={0}
+                                sx={{
+                                    ml: 1,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    bgcolor: 'action.hover',
+                                    borderRadius: 2,
+                                    px: 1,
+                                    width: { xs: 140, sm: 240 },
+                                }}
+                            >
+                                <SearchIcon fontSize="small" sx={{ color: 'text.secondary', mr: 0.5 }} />
+                                <InputBase
+                                    placeholder="Search"
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    sx={{ flex: 1, fontSize: 14 }}
+                                />
+                            </Paper>
+                        </>
+                    )}
+                    {showingSectionList && (
+                        <>
+                            <Tooltip title={isDarkMode ? 'Switch to light' : 'Switch to dark'}>
+                                <IconButton size="small" onClick={onToggleTheme}>
+                                    {isDarkMode ? <Brightness7 fontSize="small" /> : <Brightness4 fontSize="small" />}
+                                </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Sign out">
+                                <IconButton size="small" onClick={() => logout()}>
+                                    <LogoutIcon fontSize="small" />
+                                </IconButton>
+                            </Tooltip>
+                        </>
+                    )}
+                </Box>
+
+                {/* Content */}
+                <Box sx={{ flex: 1, overflowY: 'auto', px: { xs: 2, sm: 3, md: 4 }, pb: 4 }}>
+                    {showingSectionList ? (
+                        <>
+                            <Typography variant="h4" sx={{ mb: 1 }}>
+                                Boards
+                            </Typography>
+                            {account && (
+                                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                                    Signed in as {account.email}
+                                </Typography>
+                            )}
+                            <List sx={{ bgcolor: 'background.paper', borderRadius: 2, p: 1 }}>
+                                {SECTIONS.map((s, i) => (
+                                    <ListItemButton
+                                        key={s.id}
+                                        onClick={() => setSection(s.id)}
+                                        sx={{
+                                            mx: 0,
+                                            borderRadius: 0,
+                                            borderBottom: i < SECTIONS.length - 1 ? 1 : 0,
+                                            borderColor: 'divider',
+                                            py: 1.5,
+                                        }}
+                                    >
+                                        <ListItemIcon sx={{ minWidth: 40 }}>
+                                            <Box sx={iconChipSx(s.color)}>{s.icon}</Box>
+                                        </ListItemIcon>
+                                        <ListItemText
+                                            primary={s.label}
+                                            primaryTypographyProps={{ fontSize: 16, fontWeight: 500 }}
+                                        />
+                                        <Typography variant="body2" color="text.secondary" sx={{ mr: 1 }}>
+                                            {sectionCounts[s.id]}
+                                        </Typography>
+                                        <ChevronRightIcon sx={{ color: 'text.secondary' }} />
+                                    </ListItemButton>
+                                ))}
+                            </List>
+                        </>
+                    ) : (
+                        <>
+                            <Typography variant="h4" sx={{ mb: 3 }}>
+                                {SECTION_TITLES[section ?? 'all']}
+                            </Typography>
+                            {mapsQuery.isError ? (
+                                <Typography color="error">
+                                    Failed to load mindmaps: {mapsQuery.error.message}
+                                </Typography>
+                            ) : visibleMaps.length === 0 ? (
+                                <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 500 }}>
+                                        {search
+                                            ? 'No mindmaps match your search.'
+                                            : section === 'shared' || section === 'favorites'
+                                                ? `Nothing in ${SECTION_TITLES[section]} yet.`
+                                                : 'No mindmaps yet — create your first one.'}
+                                    </Typography>
+                                </Box>
+                            ) : !isWide || view === 'grid' ? (
+                                <Grid container spacing={{ xs: 2, md: 3 }}>
+                                    {visibleMaps.map((map) => (
+                                        <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={map.id}>
+                                            <MapCard
+                                                map={map}
+                                                onOpen={() => onOpenMindmap(map.id)}
+                                                onMenuClick={(el) => setMenuAnchor({ el, map })}
+                                            />
+                                        </Grid>
+                                    ))}
+                                </Grid>
+                            ) : (
+                                <List>
+                                    {visibleMaps.map((map) => (
+                                        <ListItemButton
+                                            key={map.id}
+                                            onClick={() => onOpenMindmap(map.id)}
+                                            sx={{ borderRadius: 1, mb: 0.5 }}
+                                        >
+                                            <ListItemIcon sx={{ minWidth: 36 }}>
+                                                <Box sx={iconChipSx(accent.blue)}>
+                                                    <FolderIcon fontSize="small" />
+                                                </Box>
+                                            </ListItemIcon>
+                                            <ListItemText
+                                                primary={map.title}
+                                                secondary={new Date(map.lastModificationTime).toLocaleString()}
+                                                primaryTypographyProps={{ fontWeight: 500 }}
+                                            />
+                                            <IconButton
+                                                size="small"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setMenuAnchor({ el: e.currentTarget, map });
+                                                }}
+                                            >
+                                                <MoreVertIcon fontSize="small" />
+                                            </IconButton>
+                                        </ListItemButton>
+                                    ))}
+                                </List>
+                            )}
+                        </>
+                    )}
+                </Box>
+            </Box>
 
             <Menu
                 anchorEl={menuAnchor?.el ?? null}
@@ -217,7 +374,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
 
             <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
                 <form onSubmit={handleCreate}>
-                    <DialogTitle>Create Mindmap</DialogTitle>
+                    <DialogTitle>Create new mindmap</DialogTitle>
                     <DialogContent>
                         <TextField
                             autoFocus
@@ -226,6 +383,13 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
                             sx={{ mt: 1 }}
+                            InputProps={{
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <FolderIcon sx={{ color: 'text.secondary' }} />
+                                    </InputAdornment>
+                                ),
+                            }}
                         />
                     </DialogContent>
                     <DialogActions>
@@ -254,3 +418,175 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         </Box>
     );
 }
+
+interface SidebarProps {
+    section: Section;
+    onSelect: (s: Section) => void;
+    counts: Record<Section, number>;
+    isDarkMode: boolean;
+    onToggleTheme: () => void;
+    onLogout: () => void;
+    accountEmail?: string;
+}
+
+function Sidebar({ section, onSelect, counts, isDarkMode, onToggleTheme, onLogout, accountEmail }: SidebarProps) {
+    return (
+        <Box
+            sx={{
+                width: 240,
+                flexShrink: 0,
+                borderRight: 1,
+                borderColor: 'divider',
+                display: 'flex',
+                flexDirection: 'column',
+                pt: 4,
+            }}
+        >
+            <Typography
+                variant="overline"
+                sx={{ px: 3, color: 'text.secondary', letterSpacing: '0.08em', fontWeight: 600 }}
+            >
+                Boards
+            </Typography>
+            <List sx={{ pt: 1, pb: 0 }}>
+                {SECTIONS.map((s) => (
+                    <ListItemButton
+                        key={s.id}
+                        selected={section === s.id}
+                        onClick={() => onSelect(s.id)}
+                        sx={{ py: 0.75 }}
+                    >
+                        <ListItemIcon sx={{ minWidth: 36 }}>
+                            <Box sx={iconChipSx(s.color)}>{s.icon}</Box>
+                        </ListItemIcon>
+                        <ListItemText
+                            primary={s.label}
+                            primaryTypographyProps={{ fontSize: 14, fontWeight: 500 }}
+                        />
+                        <Typography variant="body2" color="text.secondary">
+                            {counts[s.id]}
+                        </Typography>
+                    </ListItemButton>
+                ))}
+            </List>
+            <Box sx={{ flex: 1 }} />
+            <Box sx={{ p: 2 }}>
+                {accountEmail && (
+                    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mb: 1 }}>
+                        {accountEmail}
+                    </Typography>
+                )}
+                <Box sx={{ display: 'flex', gap: 0.5 }}>
+                    <Tooltip title={isDarkMode ? 'Switch to light' : 'Switch to dark'}>
+                        <IconButton size="small" onClick={onToggleTheme}>
+                            {isDarkMode ? <Brightness7 fontSize="small" /> : <Brightness4 fontSize="small" />}
+                        </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Sign out">
+                        <IconButton size="small" onClick={onLogout}>
+                            <LogoutIcon fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                </Box>
+            </Box>
+        </Box>
+    );
+}
+
+interface MapCardProps {
+    map: MapInfo;
+    onOpen: () => void;
+    onMenuClick: (anchor: HTMLElement) => void;
+}
+
+function MapCard({ map, onOpen, onMenuClick }: MapCardProps) {
+    const initial = map.title.charAt(0).toUpperCase() || '?';
+    return (
+        <Paper
+            elevation={0}
+            onClick={onOpen}
+            sx={{
+                cursor: 'pointer',
+                overflow: 'hidden',
+                position: 'relative',
+                transition: 'transform 120ms ease',
+                '&:hover': { transform: 'translateY(-2px)' },
+            }}
+        >
+            <Box
+                sx={{
+                    height: 180,
+                    bgcolor: '#ffffff',
+                    color: '#c7c7cc',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 64,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                    fontFamily: 'inherit',
+                    userSelect: 'none',
+                }}
+            >
+                {initial}
+            </Box>
+            <Box sx={{ p: 1.75, pr: 1 }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
+                    <Box sx={{ flex: 1, minWidth: 0, mr: 1 }}>
+                        <Typography variant="subtitle1" noWrap sx={{ fontWeight: 600, fontSize: 15 }}>
+                            {map.title}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: 12 }}>
+                            {new Date(map.lastModificationTime).toLocaleString(undefined, {
+                                month: 'numeric',
+                                day: 'numeric',
+                                year: '2-digit',
+                                hour: 'numeric',
+                                minute: '2-digit',
+                            })}
+                        </Typography>
+                    </Box>
+                    <IconButton
+                        size="small"
+                        sx={{ color: 'text.secondary', mt: -0.25 }}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onMenuClick(e.currentTarget);
+                        }}
+                    >
+                        <MoreVertIcon fontSize="small" />
+                    </IconButton>
+                </Box>
+            </Box>
+        </Paper>
+    );
+}
+
+const fullScreenCenterSx = {
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    height: '100vh',
+    bgcolor: 'background.default',
+};
+
+const iconChipSx = (color: string) => ({
+    width: 24,
+    height: 24,
+    borderRadius: 1,
+    bgcolor: color,
+    color: '#ffffff',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    '& svg': { fontSize: 16 },
+});
+
+const viewToggleSx = (active: boolean) => ({
+    borderRadius: 1,
+    px: 1,
+    py: 0.25,
+    color: active ? 'text.primary' : 'text.secondary',
+    bgcolor: active ? 'background.paper' : 'transparent',
+    '&:hover': { bgcolor: active ? 'background.paper' : 'action.hover' },
+});
