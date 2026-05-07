@@ -119,7 +119,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         mutationFn: ({ folderId, mapId }: { folderId: string; mapId: string }) =>
             localMapStore.deleteMap(folderId, mapId),
         onSuccess: (_data, vars) => {
-            queryClient.invalidateQueries({ queryKey: ['localMaps', vars.folderId] });
+            invalidateLocalCountsAndFolder(vars.folderId);
         },
     });
 
@@ -127,7 +127,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         mutationFn: ({ folderId, title }: { folderId: string; title: string }) =>
             localMapStore.createMap(folderId, title),
         onSuccess: (created) => {
-            queryClient.invalidateQueries({ queryKey: ['localMaps', created.folderId] });
+            invalidateLocalCountsAndFolder(created.folderId);
             onOpenMindmap({ kind: 'local', folderId: created.folderId, mapId: created.id });
         },
     });
@@ -141,7 +141,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         },
         onSuccess: (r) => {
             queryClient.invalidateQueries({ queryKey: MAPS_KEY });
-            queryClient.invalidateQueries({ queryKey: ['localMaps', r.folderId] });
+            invalidateLocalCountsAndFolder(r.folderId);
             setToast({ message: 'Moved to cloud.', severity: 'success' });
         },
         onError: (err) => {
@@ -159,7 +159,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
             return created;
         },
         onSuccess: (created) => {
-            queryClient.invalidateQueries({ queryKey: ['localMaps', created.folderId] });
+            invalidateLocalCountsAndFolder(created.folderId);
             setToast({ message: 'Saved a copy locally.', severity: 'success' });
         },
         onError: (err) => {
@@ -243,6 +243,36 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         queryFn: () => (activeFolderId ? localMapStore.listMaps(activeFolderId) : Promise.resolve([])),
         enabled: activeFolderId !== null,
     });
+
+    // Per-folder map counts for the sidebar badges. Filesystem is the
+    // source of truth (folders.mapIds is metadata-only, not maintained
+    // through every CRUD path), so we list every folder's contents and
+    // reduce to a count map. Invalidated by every mutation that mutates
+    // any local file.
+    const folderIds = folders.map((f) => f.id).join(',');
+    const folderCountsQuery = useQuery<Record<string, number>, Error>({
+        queryKey: ['localFolderCounts', folderIds],
+        queryFn: async () => {
+            const entries = await Promise.all(
+                folders.map(async (f) => {
+                    try {
+                        const list = await localMapStore.listMaps(f.id);
+                        return [f.id, list.length] as const;
+                    } catch {
+                        return [f.id, 0] as const;
+                    }
+                }),
+            );
+            return Object.fromEntries(entries);
+        },
+        enabled: folders.length > 0,
+    });
+    const folderCounts = folderCountsQuery.data ?? {};
+
+    const invalidateLocalCountsAndFolder = (folderId: string) => {
+        queryClient.invalidateQueries({ queryKey: ['localMaps', folderId] });
+        queryClient.invalidateQueries({ queryKey: ['localFolderCounts'] });
+    };
 
     const filteredLocalMaps = useMemo(() => {
         const list = localMapsQuery.data ?? [];
@@ -378,6 +408,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                             severity: 'error',
                         })
                     }
+                    folderCounts={folderCounts}
                 />
             )}
 
@@ -523,7 +554,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                                                 primaryTypographyProps={{ fontSize: 16, fontWeight: 500 }}
                                             />
                                             <Typography variant="body2" color="text.secondary" sx={{ mr: 1 }}>
-                                                {f.mapIds.length}
+                                                {folderCounts[f.id] ?? 0}
                                             </Typography>
                                             <ChevronRightIcon sx={{ color: 'text.secondary' }} />
                                         </ListItemButton>
@@ -889,6 +920,7 @@ interface SidebarProps {
     isGuest: boolean;
     onSignIn: () => void;
     onCloudClickWhileGuest: () => void;
+    folderCounts: Record<string, number>;
 }
 
 function Sidebar({
@@ -911,6 +943,7 @@ function Sidebar({
     isGuest,
     onSignIn,
     onCloudClickWhileGuest,
+    folderCounts,
 }: SidebarProps) {
     const dropSx = (id: string) =>
         dropTarget === id
@@ -984,7 +1017,7 @@ function Sidebar({
                                     primaryTypographyProps={{ fontSize: 14, fontWeight: 500 }}
                                 />
                                 <Typography variant="body2" color="text.secondary" sx={{ mr: 0.5 }}>
-                                    {f.mapIds.length}
+                                    {folderCounts[f.id] ?? 0}
                                 </Typography>
                                 <IconButton
                                     size="small"

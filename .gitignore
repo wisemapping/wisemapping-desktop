@@ -1,36 +1,98 @@
+# ─── Dependencies / build outputs ─────────────────────────────────────────
 node_modules
 dist
 dist-ssr
-*.local
+out
+build
+.cache
+.turbo
 
-# Tauri
-src-tauri/target
-src-tauri/gen/schemas
-src-tauri/Cargo.lock
+# Vite / dev cache
+.vite
 
-# Editor files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# Env
-.env
-.env.local
-.env.*.local
+# Test / coverage
+coverage
+.nyc_output
+playwright-report
+test-results
+
+# Linter caches
+.eslintcache
 
 # Local packed deps from setup-local.sh
 *.tgz
 
-# Tauri iOS / Android generated artifacts
+# ─── Tauri (Rust shell + generated mobile projects) ──────────────────────
+src-tauri/target
+src-tauri/Cargo.lock
+src-tauri/gen/schemas
+src-tauri/.cargo
+
+# iOS generated artifacts
 src-tauri/gen/apple/Pods
 src-tauri/gen/apple/build
 src-tauri/gen/apple/Externals
+src-tauri/gen/apple/Podfile.lock
+src-tauri/gen/apple/.last_build_mode
+src-tauri/gen/apple/wisemapping-mobile.xcodeproj/xcuserdata
+src-tauri/gen/apple/wisemapping-mobile.xcodeproj/project.xcworkspace/xcuserdata
+src-tauri/gen/apple/wisemapping-mobile.xcworkspace/xcuserdata
+src-tauri/gen/apple/wisemapping-mobile_iOS/Assets.car
+
+# Android generated artifacts
 src-tauri/gen/android/build
 src-tauri/gen/android/.gradle
+src-tauri/gen/android/.idea
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/captures
 src-tauri/gen/android/app/build
+src-tauri/gen/android/app/release
+
+# Windows installer scratch
+src-tauri/WixTools
+
+# ─── Secrets / signing ───────────────────────────────────────────────────
+*.pem
+*.p12
+*.cert
+*.key
+*.keystore
+*.jks
+*.mobileprovision
+apple_export_options.plist
+
+# ─── Env files ───────────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+
+# ─── Editor / OS ─────────────────────────────────────────────────────────
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea
+.fleet
+.zed
+*.iml
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+*.swo
+*.sw?
+.DS_Store
+Thumbs.db
+ehthumbs.db
+
+# ─── Misc ────────────────────────────────────────────────────────────────
+.history
+*.tsbuildinfo
