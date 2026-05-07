@@ -39,6 +39,7 @@ import {
     Schedule as ScheduleIcon,
     Search as SearchIcon,
     ViewListRounded as ListIcon,
+    ViewSidebarRounded as ViewSidebarIcon,
 } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api';
@@ -103,6 +104,16 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     const [section, setSection] = useState<Section | null>(isWide ? 'all' : null);
     const [view, setView] = useState<ViewMode>('grid');
     const [search, setSearch] = useState('');
+    const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+        return localStorage.getItem('sidebar-open') !== 'false';
+    });
+    const toggleSidebar = () => {
+        setSidebarOpen((prev) => {
+            const next = !prev;
+            localStorage.setItem('sidebar-open', String(next));
+            return next;
+        });
+    };
     const [createOpen, setCreateOpen] = useState(false);
     const [newTitle, setNewTitle] = useState('New Mindmap');
     const [toDelete, setToDelete] = useState<MapInfo | null>(null);
@@ -158,7 +169,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
 
     return (
         <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
-            {/* Sidebar — wide screens only */}
+            {/* Sidebar — wide screens only, collapsible */}
             {isWide && (
                 <Sidebar
                     section={section ?? 'all'}
@@ -168,6 +179,8 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                     onToggleTheme={onToggleTheme}
                     onLogout={() => logout()}
                     accountEmail={account?.email}
+                    open={sidebarOpen}
+                    onToggle={toggleSidebar}
                 />
             )}
 
@@ -186,6 +199,13 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                         <IconButton size="small" onClick={() => setSection(null)} aria-label="Back">
                             <BackIcon />
                         </IconButton>
+                    )}
+                    {isWide && !sidebarOpen && (
+                        <Tooltip title="Show sidebar">
+                            <IconButton size="small" onClick={toggleSidebar} aria-label="Show sidebar">
+                                <ViewSidebarIcon fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
                     )}
                     <Box sx={{ flex: 1 }} />
                     {!showingSectionList && (
@@ -427,21 +447,33 @@ interface SidebarProps {
     onToggleTheme: () => void;
     onLogout: () => void;
     accountEmail?: string;
+    open: boolean;
+    onToggle: () => void;
 }
 
-function Sidebar({ section, onSelect, counts, isDarkMode, onToggleTheme, onLogout, accountEmail }: SidebarProps) {
+function Sidebar({ section, onSelect, counts, isDarkMode, onToggleTheme, onLogout, accountEmail, open, onToggle }: SidebarProps) {
     return (
         <Box
             sx={{
-                width: 240,
+                width: open ? 240 : 0,
                 flexShrink: 0,
-                borderRight: 1,
+                borderRight: open ? 1 : 0,
                 borderColor: 'divider',
                 display: 'flex',
                 flexDirection: 'column',
-                pt: 4,
+                overflow: 'hidden',
+                transition: (theme) => theme.transitions.create(['width'], {
+                    duration: theme.transitions.duration.shortest,
+                }),
             }}
         >
+            <Box sx={{ height: 52, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', px: 1 }}>
+                <Tooltip title="Hide sidebar">
+                    <IconButton size="small" onClick={onToggle} aria-label="Hide sidebar">
+                        <ViewSidebarIcon fontSize="small" />
+                    </IconButton>
+                </Tooltip>
+            </Box>
             <Typography
                 variant="overline"
                 sx={{ px: 3, color: 'text.secondary', letterSpacing: '0.08em', fontWeight: 600 }}
