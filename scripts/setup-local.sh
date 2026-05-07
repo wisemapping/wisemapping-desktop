@@ -15,9 +15,14 @@ fi
 FRONTEND_DIR="$(cd ../wisemapping-frontend && pwd)"
 MOBILE_DIR="$(pwd)"
 
-echo "🔨 Compiling wisemapping-frontend packages..."
-cd "$FRONTEND_DIR"
-yarn lerna run build --scope @wisemapping/editor --scope @wisemapping/mindplot --scope @wisemapping/web2d --include-dependencies
+if [ "${SKIP_FRONTEND_BUILD:-0}" != "1" ]; then
+    echo "🔨 Compiling wisemapping-frontend packages..."
+    cd "$FRONTEND_DIR"
+    yarn lerna run build --scope @wisemapping/editor --scope @wisemapping/mindplot --scope @wisemapping/web2d --include-dependencies
+else
+    echo "⏭  SKIP_FRONTEND_BUILD=1 — skipping frontend build, using existing dist/."
+    cd "$FRONTEND_DIR"
+fi
 
 echo "📦 Packing packages..."
 cd "$FRONTEND_DIR/packages/web2d" && yarn pack --filename wisemapping-web2d.tgz

@@ -167,7 +167,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
 
                 <Grid container spacing={2}>
                     {filtered.map((map) => (
-                        <Grid item xs={12} sm={6} md={4} lg={3} key={map.id}>
+                        <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={map.id}>
                             <Card>
                                 <CardActionArea onClick={() => onOpenMindmap(map.id)}>
                                     <CardContent>

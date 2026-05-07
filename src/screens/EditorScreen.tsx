@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import Editor, { useEditor } from '@wisemapping/editor';
 import type { EditorRenderMode } from '@wisemapping/editor';
-import RestPersistenceManager from '@wisemapping/mindplot/src/components/RestPersistenceManager';
+import { RESTPersistenceManager } from '@wisemapping/mindplot';
 import { Box, CircularProgress } from '@mui/material';
 import { IntlProvider } from 'react-intl';
 import { useQuery } from '@tanstack/react-query';
@@ -54,7 +54,7 @@ export default function EditorScreen({ mindmapId, onBack, isDarkMode }: EditorSc
 
     const persistenceManager = useMemo(() => {
         const base = apiClient.baseUrl;
-        return new RestPersistenceManager({
+        return new RESTPersistenceManager({
             documentUrl: `${base}/api/restful/maps/{id}/document`,
             revertUrl: `${base}/api/restful/maps/{id}/history/{hid}`,
             lockUrl: `${base}/api/restful/maps/{id}/lock`,
@@ -98,7 +98,7 @@ export default function EditorScreen({ mindmapId, onBack, isDarkMode }: EditorSc
 
 interface EditorContentProps {
     mapInfo: MapInfoImpl;
-    persistenceManager: RestPersistenceManager;
+    persistenceManager: InstanceType<typeof RESTPersistenceManager>;
     onBack: () => void;
 }
 
@@ -130,7 +130,7 @@ function EditorContent({ mapInfo, persistenceManager, onBack }: EditorContentPro
                     <div style={{ height: '100%', width: '100%' }}>
                         <Editor
                             config={editor}
-                            onAction={async (action) => {
+                            onAction={async (action: string) => {
                                 if (action === 'back') {
                                     onBack();
                                 }
