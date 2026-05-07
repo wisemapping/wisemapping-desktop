@@ -37,6 +37,16 @@ export default defineConfig({
         watch: { ignored: ['**/src-tauri/**'] },
     },
     envPrefix: ['VITE_', 'TAURI_ENV_*'],
+    optimizeDeps: {
+        include: [
+            '@tauri-apps/plugin-http',
+            '@tauri-apps/plugin-dialog',
+            '@tauri-apps/plugin-opener',
+            '@tauri-apps/plugin-os',
+            '@tauri-apps/plugin-fs',
+            '@tauri-apps/api',
+        ],
+    },
     build: {
         target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13',
         minify: !process.env.TAURI_ENV_DEBUG ? 'esbuild' : false,
