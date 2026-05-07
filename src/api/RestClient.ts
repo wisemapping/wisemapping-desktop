@@ -1,4 +1,4 @@
-import axios, { AxiosInstance, AxiosResponse } from 'axios';
+import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import type Client from '.';
 import type {
     AccountInfo,
@@ -15,34 +15,20 @@ import { tokenStore } from '../auth/tokenStore';
 
 const DEFAULT_BASE_URL = (import.meta.env.VITE_WISEMAPPING_API_URL ?? 'https://api.wisemapping.com').replace(/\/$/, '');
 
+// Use the Tauri-provided fetch when running inside a Tauri webview (it
+// goes through the Rust HTTP client and bypasses browser CORS). Falls
+// back to the platform `fetch` when running in a regular browser
+// during dev (yarn dev without Tauri).
+const httpFetch: typeof fetch = typeof (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined'
+    ? (tauriFetch as unknown as typeof fetch)
+    : fetch.bind(globalThis);
+
 export default class RestClient implements Client {
     readonly baseUrl: string;
-    private readonly axios: AxiosInstance;
     private sessionExpiredHandler: (() => void) | null = null;
 
     constructor(baseUrl: string = DEFAULT_BASE_URL) {
         this.baseUrl = baseUrl;
-        this.axios = axios.create({ baseURL: baseUrl, maxRedirects: 0 });
-
-        this.axios.interceptors.request.use((config) => {
-            const token = tokenStore.get();
-            if (token && config.headers) {
-                config.headers['Authorization'] = `Bearer ${token}`;
-            }
-            return config;
-        });
-
-        this.axios.interceptors.response.use(
-            (r) => r,
-            (error) => {
-                const status: number = error.response?.status ?? 0;
-                const url: string = error.config?.url ?? '';
-                if ((status === 401 && !url.endsWith('/authenticate')) || status === 403 || status === 405) {
-                    this.sessionExpiredHandler?.();
-                }
-                return Promise.reject(error);
-            },
-        );
     }
 
     onSessionExpired(handler: () => void): () => void {
@@ -52,21 +38,49 @@ export default class RestClient implements Client {
         };
     }
 
-    async login(auth: JwtAuth): Promise<void> {
-        try {
-            const response = await this.axios.post<string>('/api/restful/authenticate', auth, {
-                headers: { 'Content-Type': 'application/json' },
-            });
-            tokenStore.set(response.data);
-        } catch (error) {
-            throw parseError(error) as LoginErrorInfo;
+    private async request(
+        path: string,
+        init: RequestInit & { skipAuthCheck?: boolean } = {},
+    ): Promise<Response> {
+        const headers = new Headers(init.headers);
+        const token = tokenStore.get();
+        if (token && !headers.has('Authorization')) {
+            headers.set('Authorization', `Bearer ${token}`);
         }
+
+        const response = await httpFetch(`${this.baseUrl}${path}`, { ...init, headers });
+
+        if (!response.ok) {
+            const status = response.status;
+            const isAuthEndpoint = path.endsWith('/authenticate');
+            if (!init.skipAuthCheck && (status === 403 || status === 405 || (status === 401 && !isAuthEndpoint))) {
+                this.sessionExpiredHandler?.();
+            }
+        }
+
+        return response;
+    }
+
+    async login(auth: JwtAuth): Promise<void> {
+        const response = await this.request('/api/restful/authenticate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(auth),
+            skipAuthCheck: true,
+        });
+        if (!response.ok) {
+            throw (await parseError(response)) as LoginErrorInfo;
+        }
+        const token = await response.text();
+        tokenStore.set(token);
     }
 
     async logout(): Promise<void> {
         try {
-            await this.axios.post('/api/restful/logout', null, {
+            await this.request('/api/restful/logout', {
+                method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
+                skipAuthCheck: true,
             });
         } catch {
             // Best-effort; the local token is cleared regardless.
@@ -76,31 +90,33 @@ export default class RestClient implements Client {
     }
 
     async registerNewUser(user: NewUser): Promise<void> {
-        try {
-            await this.axios.post('/api/restful/users/', user, {
-                headers: { 'Content-Type': 'application/json' },
-            });
-        } catch (error) {
-            throw parseError(error);
-        }
+        const response = await this.request('/api/restful/users/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(user),
+            skipAuthCheck: true,
+        });
+        if (!response.ok) throw await parseError(response);
     }
 
     async fetchAccountInfo(): Promise<AccountInfo> {
-        const r = await this.axios.get('/api/restful/account');
-        const a = r.data;
+        const response = await this.request('/api/restful/account');
+        if (!response.ok) throw await parseError(response);
+        const a = (await response.json()) as Record<string, unknown>;
         return {
-            firstname: a.firstname ?? '',
-            lastname: a.lastname ?? '',
-            email: a.email,
-            authenticationType: a.authenticationType,
+            firstname: (a.firstname as string) ?? '',
+            lastname: (a.lastname as string) ?? '',
+            email: a.email as string,
+            authenticationType: a.authenticationType as string | undefined,
             isAdmin: a.isAdmin === true,
         };
     }
 
     async fetchAllMaps(): Promise<MapInfo[]> {
-        const r = await this.axios.get('/api/restful/maps/');
-        const data = r.data?.mindmapsInfo ?? [];
-        return data.map((m: Record<string, unknown>) => ({
+        const response = await this.request('/api/restful/maps/');
+        if (!response.ok) throw await parseError(response);
+        const data = ((await response.json()) as { mindmapsInfo?: Record<string, unknown>[] }).mindmapsInfo ?? [];
+        return data.map((m) => ({
             id: m.id as number,
             starred: m.starred as boolean,
             title: m.title as string,
@@ -116,85 +132,101 @@ export default class RestClient implements Client {
     }
 
     async createMap(model: BasicMapInfo): Promise<number> {
-        const url =
+        const path =
             `/api/restful/maps?title=${encodeURIComponent(model.title)}` +
             `&description=${encodeURIComponent(model.description ?? '')}` +
             `&theme=prism`;
-        const response = await this.axios.post(url, undefined, {
+        const response = await this.request(path, {
+            method: 'POST',
             headers: { 'Content-Type': 'application/json' },
         });
+        if (!response.ok) throw await parseError(response);
         return resourceIdFromHeaders(response);
     }
 
     async deleteMap(id: number): Promise<void> {
-        await this.axios.delete(`/api/restful/maps/${id}`, {
+        const response = await this.request(`/api/restful/maps/${id}`, {
+            method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
         });
+        if (!response.ok) throw await parseError(response);
     }
 
     async renameMap(id: number, basic: BasicMapInfo): Promise<void> {
-        const url =
+        const path =
             `/api/restful/maps/${id}/title?title=${encodeURIComponent(basic.title)}` +
             `&description=${encodeURIComponent(basic.description ?? '')}`;
-        await this.axios.put(url, undefined, { headers: { 'Content-Type': 'application/json' } });
+        const response = await this.request(path, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+        });
+        if (!response.ok) throw await parseError(response);
     }
 
     async importMap(model: ImportMapInfo): Promise<number> {
-        const url =
+        const path =
             `/api/restful/maps?title=${encodeURIComponent(model.title)}` +
             `&description=${encodeURIComponent(model.description ?? '')}`;
-        const response = await this.axios.post(url, model.content, {
+        const response = await this.request(path, {
+            method: 'POST',
             headers: { 'Content-Type': 'application/xml' },
+            body: model.content as BodyInit,
         });
+        if (!response.ok) throw await parseError(response);
         return resourceIdFromHeaders(response);
     }
 
-    async resetPassword(email: string): Promise<ForgotPasswordResult> {
-        try {
-            const response = await this.axios.put(
-                `/api/restful/users/resetPassword?email=${encodeURIComponent(email)}`,
-                null,
-                { headers: { 'Content-Type': 'application/json' } },
-            );
-            return { action: response.data.action };
-        } catch (error) {
-            throw parseError(error);
-        }
-    }
-
     async loadMapXml(id: number): Promise<string> {
-        const response = await this.axios.get(`/api/restful/maps/${id}/document/xml`, {
+        const response = await this.request(`/api/restful/maps/${id}/document/xml`, {
             headers: { Accept: 'application/xml, text/xml, */*' },
-            responseType: 'text',
-            transformResponse: (v) => v,
         });
-        return String(response.data);
+        if (!response.ok) throw await parseError(response);
+        return await response.text();
     }
 
     async saveMapXml(id: number, xml: string): Promise<void> {
-        await this.axios.put(`/api/restful/maps/${id}/document/xml`, xml, {
+        const response = await this.request(`/api/restful/maps/${id}/document/xml`, {
+            method: 'PUT',
             headers: { 'Content-Type': 'application/xml' },
+            body: xml,
         });
+        if (!response.ok) throw await parseError(response);
+    }
+
+    async resetPassword(email: string): Promise<ForgotPasswordResult> {
+        const response = await this.request(
+            `/api/restful/users/resetPassword?email=${encodeURIComponent(email)}`,
+            {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                skipAuthCheck: true,
+            },
+        );
+        if (!response.ok) throw await parseError(response);
+        const data = (await response.json()) as { action: ForgotPasswordResult['action'] };
+        return { action: data.action };
     }
 
     async updateStarred(id: number, starred: boolean): Promise<void> {
-        await this.axios.put(`/api/restful/maps/${id}/starred`, String(starred), {
+        const response = await this.request(`/api/restful/maps/${id}/starred`, {
+            method: 'PUT',
             headers: { 'Content-Type': 'text/plain' },
+            body: String(starred),
         });
+        if (!response.ok) throw await parseError(response);
     }
 }
 
-function resourceIdFromHeaders(response: AxiosResponse): number {
-    const id = response.headers.resourceid ?? response.headers['resourceid'];
+function resourceIdFromHeaders(response: Response): number {
+    const id = response.headers.get('resourceid') ?? response.headers.get('Resourceid');
     return Number.parseInt(String(id), 10);
 }
 
-function parseError(error: unknown): ErrorInfo {
-    const e = error as { response?: AxiosResponse<{ globalErrors?: string[]; fieldErrors?: Record<string, string> }> };
-    const data = e.response?.data;
-    if (data) {
-        const msg = data.globalErrors?.[0];
-        return { msg, fields: data.fieldErrors };
+async function parseError(response: Response): Promise<ErrorInfo> {
+    try {
+        const data = (await response.json()) as { globalErrors?: string[]; fieldErrors?: Record<string, string> };
+        return { msg: data.globalErrors?.[0], fields: data.fieldErrors };
+    } catch {
+        return { msg: `HTTP ${response.status}` };
     }
-    return { msg: 'Network error' };
 }
