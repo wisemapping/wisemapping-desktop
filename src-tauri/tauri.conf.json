@@ -1,0 +1,57 @@
+{
+    "$schema": "https://schema.tauri.app/config/2",
+    "productName": "WiseMapping",
+    "version": "0.1.0",
+    "identifier": "com.wisemapping.mobile",
+    "build": {
+        "frontendDist": "../dist",
+        "devUrl": "http://localhost:5173",
+        "beforeDevCommand": "yarn dev",
+        "beforeBuildCommand": "yarn build"
+    },
+    "app": {
+        "windows": [
+            {
+                "title": "WiseMapping",
+                "width": 1200,
+                "height": 800,
+                "minWidth": 800,
+                "minHeight": 600,
+                "resizable": true,
+                "fullscreen": false
+            }
+        ],
+        "security": {
+            "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://app.wisemapping.com http://localhost:8080; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data: https:; script-src 'self' 'wasm-unsafe-eval'"
+        }
+    },
+    "bundle": {
+        "active": true,
+        "targets": "all",
+        "icon": [
+            "icons/32x32.png",
+            "icons/128x128.png",
+            "icons/128x128@2x.png",
+            "icons/icon.icns",
+            "icons/icon.ico"
+        ],
+        "category": "Productivity",
+        "shortDescription": "Cloud mind mapping",
+        "longDescription": "WiseMapping mobile client — connects to the WiseMapping API to create, edit, and organize mind maps across desktop and mobile.",
+        "macOS": {
+            "minimumSystemVersion": "10.15"
+        },
+        "windows": {
+            "wix": {
+                "language": "en-US"
+            }
+        },
+        "android": {
+            "debugApplicationIdSuffix": ".debug",
+            "minSdkVersion": 24
+        },
+        "iOS": {
+            "minimumSystemVersion": "13.0"
+        }
+    }
+}

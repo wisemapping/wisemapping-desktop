@@ -11,11 +11,11 @@
         "build": "tsc --noEmit && vite build",
         "preview": "vite preview",
         "typecheck": "tsc --noEmit",
-        "tauri": "tauri",
-        "tauri:dev": "tauri dev",
-        "tauri:build": "tauri build",
-        "tauri:ios:dev": "tauri ios dev",
-        "tauri:android:dev": "tauri android dev"
+        "tauri": "cargo tauri",
+        "tauri:dev": "cargo tauri dev",
+        "tauri:build": "cargo tauri build",
+        "tauri:ios:dev": "cargo tauri ios dev",
+        "tauri:android:dev": "cargo tauri android dev"
     },
     "dependencies": {
         "@emotion/react": "^11.14.0",
@@ -34,7 +34,6 @@
         "react-intl": "^8.0.3"
     },
     "devDependencies": {
-        "@tauri-apps/cli": "^2.0.0",
         "@types/node": "^20.11.5",
         "@types/react": "^19.0.6",
         "@types/react-dom": "^19.0.2",
