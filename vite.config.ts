@@ -39,7 +39,6 @@ export default defineConfig({
     envPrefix: ['VITE_', 'TAURI_ENV_*'],
     optimizeDeps: {
         include: [
-            '@tauri-apps/plugin-http',
             '@tauri-apps/plugin-dialog',
             '@tauri-apps/plugin-opener',
             '@tauri-apps/plugin-os',

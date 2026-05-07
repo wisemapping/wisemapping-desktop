@@ -7,13 +7,6 @@
         "core:default",
         "dialog:default",
         "opener:default",
-        "os:default",
-        {
-            "identifier": "http:default",
-            "allow": [
-                { "url": "https://api.wisemapping.com/*" },
-                { "url": "http://localhost:8080/*" }
-            ]
-        }
+        "os:default"
     ]
 }

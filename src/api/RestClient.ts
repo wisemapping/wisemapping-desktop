@@ -1,4 +1,4 @@
-import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
+import { invoke } from '@tauri-apps/api/core';
 import type Client from '.';
 import type {
     AccountInfo,
@@ -15,13 +15,17 @@ import { tokenStore } from '../auth/tokenStore';
 
 const DEFAULT_BASE_URL = (import.meta.env.VITE_WISEMAPPING_API_URL ?? 'https://api.wisemapping.com').replace(/\/$/, '');
 
-// Use the Tauri-provided fetch when running inside a Tauri webview (it
-// goes through the Rust HTTP client and bypasses browser CORS). Falls
-// back to the platform `fetch` when running in a regular browser
-// during dev (yarn dev without Tauri).
-const httpFetch: typeof fetch = typeof (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined'
-    ? (tauriFetch as unknown as typeof fetch)
-    : fetch.bind(globalThis);
+// Detect whether we're running inside a Tauri WebView. If yes, use the
+// custom `api_request` Rust command (full header control, no Origin
+// auto-injection). If not (regular browser dev via `yarn dev`), fall
+// back to platform fetch.
+const inTauri = typeof (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined';
+
+interface RustResponse {
+    status: number;
+    headers: Record<string, string>;
+    body: string;
+}
 
 export default class RestClient implements Client {
     readonly baseUrl: string;
@@ -47,26 +51,30 @@ export default class RestClient implements Client {
         if (token && !headers.has('Authorization')) {
             headers.set('Authorization', `Bearer ${token}`);
         }
-        // Why we set Origin explicitly: @tauri-apps/plugin-http's JS
-        // wrapper internally does `new Request(input, init)` to validate
-        // the request, which auto-injects the WebView's Origin. The
-        // plugin then merges req.headers into ours (only for keys we
-        // haven't set), so Headers.delete('Origin') is reverted.
-        // Headers.set is also restricted on forbidden names when guard ==
-        // "request", but the plugin uses guard "none" via the standalone
-        // Headers constructor, so set() works here. Pinning Origin to
-        // baseUrl makes wise-api's Spring CORS filter accept the request
-        // (the deployed allowlist includes the API host itself).
-        headers.set('Origin', this.baseUrl);
 
         const url = `${this.baseUrl}${path}`;
 
         let response: Response;
         try {
-            response = await httpFetch(url, { ...init, headers });
+            if (inTauri) {
+                const headerMap: Record<string, string> = {};
+                headers.forEach((v, k) => { headerMap[k] = v; });
+                const rust = await invoke<RustResponse>('api_request', {
+                    req: {
+                        method: init.method ?? 'GET',
+                        url,
+                        headers: headerMap,
+                        body: init.body == null ? null : String(init.body),
+                    },
+                });
+                response = new Response(rust.body, {
+                    status: rust.status,
+                    headers: rust.headers,
+                });
+            } else {
+                response = await fetch(url, { ...init, headers });
+            }
         } catch (cause) {
-            // fetch only throws on network / CORS / programming errors;
-            // surface a clearer message than "TypeError: Failed to fetch".
             const detail = (cause as Error)?.message ?? String(cause);
             const err: ErrorInfo = {
                 msg: `Could not reach ${this.baseUrl} — ${detail}. ` +
