@@ -47,8 +47,33 @@ export default class RestClient implements Client {
         if (token && !headers.has('Authorization')) {
             headers.set('Authorization', `Bearer ${token}`);
         }
+        // Drop Origin/Referer so wise-api's Spring CORS filter treats this
+        // as a same-origin request. We're going through Tauri's Rust HTTP
+        // plugin (server-to-server), so browser-style CORS doesn't apply
+        // — but if the WebView leaks an Origin header through plugin-http
+        // the server still enforces its allowlist and rejects with
+        // "Invalid CORS request".
+        headers.delete('Origin');
+        headers.delete('origin');
+        headers.delete('Referer');
+        headers.delete('referer');
 
-        const response = await httpFetch(`${this.baseUrl}${path}`, { ...init, headers });
+        const url = `${this.baseUrl}${path}`;
+
+        let response: Response;
+        try {
+            response = await httpFetch(url, { ...init, headers });
+        } catch (cause) {
+            // fetch only throws on network / CORS / programming errors;
+            // surface a clearer message than "TypeError: Failed to fetch".
+            const detail = (cause as Error)?.message ?? String(cause);
+            const err: ErrorInfo = {
+                msg: `Could not reach ${this.baseUrl} — ${detail}. ` +
+                    `If you're running in a regular browser the request is blocked by CORS; ` +
+                    `start the app with \`yarn tauri:dev\` so requests go through Rust.`,
+            };
+            throw err;
+        }
 
         if (!response.ok) {
             const status = response.status;
@@ -223,10 +248,73 @@ function resourceIdFromHeaders(response: Response): number {
 }
 
 async function parseError(response: Response): Promise<ErrorInfo> {
+    const status = response.status;
+
+    // Wise-api returns JSON on validation errors. Fall back to text bodies
+    // (Spring's default error response) and finally to a status-coded
+    // friendly message.
+    let body = '';
+    let json: { globalErrors?: string[]; fieldErrors?: Record<string, string>; message?: string; error?: string } | undefined;
     try {
-        const data = (await response.json()) as { globalErrors?: string[]; fieldErrors?: Record<string, string> };
-        return { msg: data.globalErrors?.[0], fields: data.fieldErrors };
+        body = await response.text();
+        if (body) json = JSON.parse(body);
     } catch {
-        return { msg: `HTTP ${response.status}` };
+        // body is plain text or empty — keep the raw text in `body`.
     }
+
+    const apiMsg =
+        json?.globalErrors?.[0] ??
+        json?.message ??
+        json?.error ??
+        (body && !json ? truncate(body, 200) : undefined);
+
+    const friendly = friendlyStatus(status, response.url);
+    const msg = apiMsg ? `${friendly} — ${apiMsg}` : friendly;
+
+    return { msg, fields: json?.fieldErrors };
+}
+
+function friendlyStatus(status: number, url?: string): string {
+    const path = url ? safeUrlPath(url) : undefined;
+    const where = path ? ` (${path})` : '';
+    switch (status) {
+        case 0:
+            return `Network error${where} — could not reach the server.`;
+        case 400:
+            return `Bad request${where}.`;
+        case 401:
+            return 'Invalid email or password.';
+        case 403:
+            return `Access denied${where} — your account may not have permission, or the API rejected the client.`;
+        case 404:
+            return `Not found${where}.`;
+        case 408:
+            return 'Request timed out.';
+        case 409:
+            return 'Conflict — the resource was modified by someone else.';
+        case 429:
+            return 'Too many requests — slow down and try again.';
+        case 500:
+            return 'Server error (500). The backend logged the failure.';
+        case 502:
+        case 503:
+        case 504:
+            return `Backend unavailable (${status}). Try again in a moment.`;
+        default:
+            if (status >= 500) return `Server error (${status}).`;
+            if (status >= 400) return `Request failed (${status})${where}.`;
+            return `Unexpected response (${status}).`;
+    }
+}
+
+function safeUrlPath(url: string): string {
+    try {
+        return new URL(url).pathname;
+    } catch {
+        return url;
+    }
+}
+
+function truncate(s: string, n: number): string {
+    return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
