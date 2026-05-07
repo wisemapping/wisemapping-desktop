@@ -13,11 +13,11 @@ import {
 } from '@mui/material';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useAuth } from './AuthContext';
-import { apiClient } from '../api/client';
 import type { LoginErrorInfo } from '../api/types';
 
-const REGISTRATION_URL = `${apiClient.baseUrl}/c/registration`;
-const FORGOT_PASSWORD_URL = `${apiClient.baseUrl}/c/forgot-password`;
+const WEB_URL = (import.meta.env.VITE_WISEMAPPING_WEB_URL ?? 'https://app.wisemapping.com').replace(/\/$/, '');
+const REGISTRATION_URL = `${WEB_URL}/c/registration`;
+const FORGOT_PASSWORD_URL = `${WEB_URL}/c/forgot-password`;
 
 const openExternal = async (url: string) => {
     try {

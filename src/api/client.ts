@@ -12,7 +12,7 @@ import type {
 } from './types';
 import { tokenStore } from '../auth/tokenStore';
 
-const API_URL = (import.meta.env.VITE_WISEMAPPING_API_URL ?? 'https://app.wisemapping.com').replace(/\/$/, '');
+const API_URL = (import.meta.env.VITE_WISEMAPPING_API_URL ?? 'https://api.wisemapping.com').replace(/\/$/, '');
 
 export class WiseMappingClient {
     readonly baseUrl: string;
