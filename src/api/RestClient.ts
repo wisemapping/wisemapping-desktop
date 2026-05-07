@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
+import type Client from '.';
 import type {
     AccountInfo,
     BasicMapInfo,
@@ -12,14 +13,14 @@ import type {
 } from './types';
 import { tokenStore } from '../auth/tokenStore';
 
-const API_URL = (import.meta.env.VITE_WISEMAPPING_API_URL ?? 'https://api.wisemapping.com').replace(/\/$/, '');
+const DEFAULT_BASE_URL = (import.meta.env.VITE_WISEMAPPING_API_URL ?? 'https://api.wisemapping.com').replace(/\/$/, '');
 
-export class WiseMappingClient {
+export default class RestClient implements Client {
     readonly baseUrl: string;
     private readonly axios: AxiosInstance;
     private sessionExpiredHandler: (() => void) | null = null;
 
-    constructor(baseUrl: string = API_URL) {
+    constructor(baseUrl: string = DEFAULT_BASE_URL) {
         this.baseUrl = baseUrl;
         this.axios = axios.create({ baseURL: baseUrl, maxRedirects: 0 });
 
@@ -182,5 +183,3 @@ function parseError(error: unknown): ErrorInfo {
     }
     return { msg: 'Network error' };
 }
-
-export const apiClient = new WiseMappingClient();

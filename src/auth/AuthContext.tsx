@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
-import { apiClient } from '../api/client';
-import type { AccountInfo, JwtAuth, NewUser } from '../api/types';
+import { apiClient } from '../api';
+import type { AccountInfo, JwtAuth, NewUser } from '../api';
 import { tokenStore } from './tokenStore';
 
 type Status = 'loading' | 'authenticated' | 'unauthenticated';

@@ -30,6 +30,7 @@ declare module '@wisemapping/web2d';
 interface ImportMetaEnv {
     readonly VITE_WISEMAPPING_API_URL?: string;
     readonly VITE_WISEMAPPING_WEB_URL?: string;
+    readonly VITE_WISEMAPPING_USE_MOCK?: string;
 }
 interface ImportMeta {
     readonly env: ImportMetaEnv;

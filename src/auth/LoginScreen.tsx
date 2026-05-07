@@ -13,7 +13,7 @@ import {
 } from '@mui/material';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useAuth } from './AuthContext';
-import type { LoginErrorInfo } from '../api/types';
+import type { LoginErrorInfo } from '../api';
 
 const WEB_URL = (import.meta.env.VITE_WISEMAPPING_WEB_URL ?? 'https://app.wisemapping.com').replace(/\/$/, '');
 const REGISTRATION_URL = `${WEB_URL}/c/registration`;

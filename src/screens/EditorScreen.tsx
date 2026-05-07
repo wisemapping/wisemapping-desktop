@@ -5,7 +5,7 @@ import { RESTPersistenceManager } from '@wisemapping/mindplot';
 import { Box, CircularProgress } from '@mui/material';
 import { IntlProvider } from 'react-intl';
 import { useQuery } from '@tanstack/react-query';
-import { apiClient } from '../api/client';
+import { apiClient } from '../api';
 import { tokenStore } from '../auth/tokenStore';
 import { useAuth } from '../auth/AuthContext';
 import { MapInfoImpl } from '../persistence/MapInfoImpl';

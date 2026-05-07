@@ -32,8 +32,8 @@ import {
     Search as SearchIcon,
 } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../api/client';
-import type { MapInfo } from '../api/types';
+import { apiClient } from '../api';
+import type { MapInfo } from '../api';
 import { useAuth } from '../auth/AuthContext';
 
 interface HomeScreenProps {
