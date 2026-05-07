@@ -11,10 +11,7 @@ import type {
 import { tokenStore } from '../auth/tokenStore';
 
 const SAMPLE_XML = `<map name="welcome" version="tango" theme="prism" layout="mindmap">
-    <topic central="true" text="Welcome to WiseMapping" id="1" fontStyle=";;#ffffff;;;">
-        <topic text="Sample child" id="2" />
-        <topic text="Try editing me" id="3" />
-    </topic>
+    <topic central="true" text="Welcome to WiseMapping" id="1" fontStyle=";;#ffffff;;;"/>
 </map>`;
 
 const FAKE_LATENCY_MS = 300;
