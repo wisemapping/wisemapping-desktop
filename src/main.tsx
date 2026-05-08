@@ -2,6 +2,11 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { AuthProvider } from './auth/AuthContext';
+import { initAnalytics } from './analytics/analytics';
+
+// Initialize analytics — no-op unless VITE_GA_MEASUREMENT_ID is set, the
+// user has explicitly granted consent, and Do Not Track is off.
+void initAnalytics();
 
 const queryClient = new QueryClient({
     defaultOptions: {

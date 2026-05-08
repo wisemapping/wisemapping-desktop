@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, ReactNode, useCallback 
 import { apiClient } from '../api';
 import type { AccountInfo, JwtAuth, NewUser } from '../api';
 import { tokenStore } from './tokenStore';
+import { track } from '../analytics/analytics';
 
 type Status = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -32,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const enterGuestMode = useCallback(() => {
         localStorage.setItem(GUEST_KEY, 'true');
         setIsGuest(true);
+        track('guest_mode_entered');
     }, []);
     const exitGuestMode = useCallback(() => {
         localStorage.removeItem(GUEST_KEY);
@@ -77,12 +79,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const login = useCallback(
         async (auth: JwtAuth) => {
-            await apiClient.login(auth);
+            try {
+                await apiClient.login(auth);
+            } catch (err) {
+                track('login_failure');
+                throw err;
+            }
             setSessionExpired(false);
             // Logging in promotes the user out of guest mode.
             localStorage.removeItem(GUEST_KEY);
             setIsGuest(false);
             await refresh();
+            track('login_success');
         },
         [refresh],
     );
@@ -95,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await apiClient.logout();
         setAccount(null);
         setStatus('unauthenticated');
+        track('logout');
     }, []);
 
     const register = useCallback(async (user: NewUser) => {

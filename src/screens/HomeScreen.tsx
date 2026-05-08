@@ -49,6 +49,7 @@ import {
     Logout as LogoutIcon,
     MoreVertRounded as MoreVertIcon,
     PeopleRounded as PeopleIcon,
+    PrivacyTipRounded as PrivacyIcon,
     Schedule as ScheduleIcon,
     Search as SearchIcon,
     ViewListRounded as ListIcon,
@@ -61,6 +62,8 @@ import { useAuth } from '../auth/AuthContext';
 import { localFolders, type LocalFolder } from '../persistence/localFolders';
 import { localMapStore, type LocalMapMetadata } from '../persistence/localMapStore';
 import type { MapRef } from '../persistence/MapRef';
+import { isAnalyticsAvailable, track } from '../analytics/analytics';
+import PrivacyDialog from '../analytics/PrivacyDialog';
 import { accent } from '../theme';
 
 interface HomeScreenProps {
@@ -113,6 +116,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
             apiClient.createMap({ title, description }),
         onSuccess: (id) => {
             queryClient.invalidateQueries({ queryKey: MAPS_KEY });
+            track('mindmap_create', { storage: 'cloud' });
             onOpenMindmap({ kind: 'cloud', id });
         },
         onError: (err) => {
@@ -125,6 +129,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         onSuccess: async () => {
             await queryClient.invalidateQueries({ queryKey: MAPS_KEY });
             await queryClient.refetchQueries({ queryKey: MAPS_KEY });
+            track('mindmap_delete', { storage: 'cloud' });
             setToast({ message: 'Mindmap deleted.', severity: 'success' });
         },
         onError: (err) => {
@@ -140,6 +145,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
             invalidateLocalCountsAndFolder(vars.folderId);
             await queryClient.refetchQueries({ queryKey: ['localMaps', vars.folderId] });
             await queryClient.refetchQueries({ queryKey: ['localFolderCounts'] });
+            track('mindmap_delete', { storage: 'local' });
             setToast({ message: 'Local mindmap deleted.', severity: 'success' });
         },
         onError: (err) => {
@@ -153,6 +159,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
             localMapStore.createMap(folderId, title),
         onSuccess: (created) => {
             invalidateLocalCountsAndFolder(created.folderId);
+            track('mindmap_create', { storage: 'local' });
             onOpenMindmap({ kind: 'local', folderId: created.folderId, mapId: created.id });
         },
     });
@@ -167,6 +174,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         onSuccess: (r) => {
             queryClient.invalidateQueries({ queryKey: MAPS_KEY });
             invalidateLocalCountsAndFolder(r.folderId);
+            track('mindmap_move_to_cloud');
             setToast({ message: 'Moved to cloud.', severity: 'success' });
         },
         onError: (err) => {
@@ -185,6 +193,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
         },
         onSuccess: (created) => {
             invalidateLocalCountsAndFolder(created.folderId);
+            track('mindmap_save_as_local');
             setToast({ message: 'Saved a copy locally.', severity: 'success' });
         },
         onError: (err) => {
@@ -261,6 +270,7 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
     const [folderDialogOpen, setFolderDialogOpen] = useState(false);
     const [newFolderName, setNewFolderName] = useState('');
     const [folderToDelete, setFolderToDelete] = useState<LocalFolder | null>(null);
+    const [privacyOpen, setPrivacyOpen] = useState(false);
     const [localMenuAnchor, setLocalMenuAnchor] = useState<{ el: HTMLElement; map: LocalMapMetadata } | null>(null);
     const [localToDelete, setLocalToDelete] = useState<LocalMapMetadata | null>(null);
     useEffect(() => localFolders.subscribe(setFolders), []);
@@ -462,6 +472,8 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                         })
                     }
                     folderCounts={folderCounts}
+                    showPrivacyButton={isAnalyticsAvailable()}
+                    onOpenPrivacy={() => setPrivacyOpen(true)}
                 />
             )}
 
@@ -949,6 +961,8 @@ export default function HomeScreen({ onOpenMindmap, isDarkMode, onToggleTheme }:
                 </form>
             </Dialog>
 
+            <PrivacyDialog open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+
             <Snackbar
                 open={Boolean(toast)}
                 autoHideDuration={4000}
@@ -1015,6 +1029,8 @@ interface SidebarProps {
     onSignIn: () => void;
     onCloudClickWhileGuest: () => void;
     folderCounts: Record<string, number>;
+    showPrivacyButton: boolean;
+    onOpenPrivacy: () => void;
 }
 
 function Sidebar({
@@ -1038,6 +1054,8 @@ function Sidebar({
     onSignIn,
     onCloudClickWhileGuest,
     folderCounts,
+    showPrivacyButton,
+    onOpenPrivacy,
 }: SidebarProps) {
     const dropSx = (id: string) =>
         dropTarget === id
@@ -1199,6 +1217,13 @@ function Sidebar({
                                     {isDarkMode ? <Brightness7 fontSize="small" /> : <Brightness4 fontSize="small" />}
                                 </IconButton>
                             </Tooltip>
+                            {showPrivacyButton && (
+                                <Tooltip title="Privacy & analytics">
+                                    <IconButton size="small" onClick={onOpenPrivacy}>
+                                        <PrivacyIcon fontSize="small" />
+                                    </IconButton>
+                                </Tooltip>
+                            )}
                         </Box>
                     </>
                 ) : (
@@ -1214,6 +1239,13 @@ function Sidebar({
                                     {isDarkMode ? <Brightness7 fontSize="small" /> : <Brightness4 fontSize="small" />}
                                 </IconButton>
                             </Tooltip>
+                            {showPrivacyButton && (
+                                <Tooltip title="Privacy & analytics">
+                                    <IconButton size="small" onClick={onOpenPrivacy}>
+                                        <PrivacyIcon fontSize="small" />
+                                    </IconButton>
+                                </Tooltip>
+                            )}
                             <Tooltip title="Sign out">
                                 <IconButton size="small" onClick={onLogout}>
                                     <LogoutIcon fontSize="small" />

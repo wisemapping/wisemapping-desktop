@@ -10,6 +10,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 > Don't optimize for ship-readiness; optimize for clarity of the
 > architectural choices.
 
+> Most architectural detail (Client interface, persistence routing, Vite alias trick, folder structure, analytics consent flow) now lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Read it for context before making non-trivial changes; this CLAUDE.md keeps a running list of things that bit us in this codebase.
+
 A **Tauri 2** desktop + iOS + (eventual) Android client for the [wisemapping-open-source](https://github.com/wisemapping/wisemapping-open-source) REST API. The renderer is React 19 + MUI 7 + Vite, the shell is Rust. Sister project: [`wisemapping-desktop`](../wisemapping-desktop) (Electron, **filesystem-backed**, offline). This repo is **API-backed, online**.
 
 ## Commands
@@ -111,6 +113,15 @@ src-tauri/
 ├── tauri.conf.json          identifier com.wisemapping.mobile, dark-aware window, icon set
 └── capabilities/            default.json (cross-platform), desktop.json (fs only)
 ```
+
+## Analytics is gated, not optional-ish
+
+`src/analytics/` runs Google Analytics 4 with **Consent Mode v2** and **only in distribution builds** (`import.meta.env.PROD`). `yarn dev` and `yarn tauri:dev` do not load `gtag.js`, do not show the consent banner, and `track()` is a no-op. The default measurement ID is `G-RSDEJH16YM` (the property powering `app.wisemapping.com` — sourced at runtime from `https://api.wisemapping.com/api/restful/app/config`); override with `VITE_GA_MEASUREMENT_ID`. Setting it to an empty string disables analytics entirely.
+
+When adding events:
+- Pass only short enums, booleans, numbers. **Never** map titles, IDs, emails, names, or anything user-typed. The screen-name parameter is one of `login | home | guest_home | editor`. Anything else needs a separate review.
+- The platform tag (`desktop | mobile | web`) is set automatically from `@tauri-apps/plugin-os::platform()` — don't pass it manually.
+- Don't import gtag elsewhere; always go through `track()` / `trackPageView()`.
 
 ## Things that are intentional / load-bearing
 

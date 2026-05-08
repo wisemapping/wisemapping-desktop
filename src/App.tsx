@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { IntlProvider } from 'react-intl';
 import { Box, CircularProgress, CssBaseline, ThemeProvider } from '@mui/material';
 import { createAppTheme } from './theme';
@@ -7,6 +7,8 @@ import AuthGate from './auth/AuthGate';
 import HomeScreen from './screens/HomeScreen';
 import EditorScreen from './screens/EditorScreen';
 import type { MapRef } from './persistence/MapRef';
+import ConsentBanner from './analytics/ConsentBanner';
+import { trackPageView } from './analytics/analytics';
 
 type Screen = 'home' | 'editor';
 
@@ -39,6 +41,21 @@ function App() {
     const handleOpenMindmap = (ref: MapRef) => {
         setState({ screen: 'editor', currentMap: ref });
     };
+
+    // Page-view analytics. Only fires after consent is granted; the
+    // analytics module no-ops otherwise.
+    useEffect(() => {
+        if (auth.status === 'loading' || isExiting) return;
+        if (auth.status === 'unauthenticated' && !auth.isGuest) {
+            trackPageView('login');
+            return;
+        }
+        if (state.screen === 'editor') {
+            trackPageView('editor');
+            return;
+        }
+        trackPageView(auth.isGuest ? 'guest_home' : 'home');
+    }, [auth.status, auth.isGuest, isExiting, state.screen]);
 
     const handleBackToHome = () => {
         setIsExiting(true);
@@ -80,6 +97,7 @@ function App() {
             <ThemeProvider theme={theme}>
                 <CssBaseline />
                 <div className="app">{renderContent()}</div>
+                <ConsentBanner />
             </ThemeProvider>
         </IntlProvider>
     );
