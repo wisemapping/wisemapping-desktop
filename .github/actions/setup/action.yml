@@ -28,5 +28,7 @@ runs:
               REF: ${{ inputs.frontend-ref }}
           run: |
               if [ -n "$REF" ]; then export FRONTEND_REF="$REF"; fi
-              yarn deps
-              echo "sha=$(git -C ../wisemapping-frontend rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              # Not `yarn deps`: on Windows, Yarn runs its scripts with cmd.
+              ./scripts/setup-frontend.sh
+              sha="$(git -C ../wisemapping-frontend rev-parse HEAD)"
+              echo "sha=$sha" >> "$GITHUB_OUTPUT"

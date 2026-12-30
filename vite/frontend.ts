@@ -1,13 +1,15 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Plugin } from 'vite';
+import { normalizePath, type Plugin } from 'vite';
 
 /**
  * This app is built from the sources of wisemapping-frontend, checked out next to this repository:
  * the editor, and the parts of the web app that work with the maps of the cloud.
  */
-const ROOT = resolve(import.meta.dirname, '..');
-const FRONTEND = resolve(ROOT, '../wisemapping-frontend/packages');
+// With the `/` of the ids of Vite, on Windows too: they are compared with them.
+const path = (...parts: string[]): string => normalizePath(resolve(...parts));
+const ROOT = path(import.meta.dirname, '..');
+const FRONTEND = path(ROOT, '../wisemapping-frontend/packages');
 
 /**
  * What of the web app is not the same here: each of its modules, and the one that takes its place.
@@ -40,14 +42,16 @@ const SHARED = [
 
 const overrides = (): Plugin => {
     const byPath = new Map(
-        Object.entries(OVERRIDES).map(([web, own]) => [resolve(FRONTEND, web), resolve(ROOT, own)]),
+        Object.entries(OVERRIDES).map(([web, own]) => [path(FRONTEND, web), path(ROOT, own)]),
     );
+    const used = new Set<string>();
     return {
         name: 'wisemapping-overrides',
         enforce: 'pre',
         buildStart() {
+            used.clear();
             // The web app moved it: this app would go on with the one it can not use.
-            const missing = [...byPath.keys()].filter((path) => !existsSync(path));
+            const missing = [...byPath.keys()].filter((module) => !existsSync(module));
             if (missing.length > 0) {
                 this.error(`Not in wisemapping-frontend any more, review vite/frontend.ts: ${missing.join(', ')}`);
             }
@@ -55,9 +59,15 @@ const overrides = (): Plugin => {
         async resolveId(source, importer, options) {
             if (!importer || !/^(\.|@wisemapping\/|@webapp\/)/.test(source)) return null;
             const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
-            const own = resolved && byPath.get(resolved.id.replace(/\?.*$/, ''));
+            const own = resolved && byPath.get(normalizePath(resolved.id.replace(/\?.*$/, '')));
+            if (own) used.add(own);
             // The one that takes its place may build on it.
-            return own && own !== importer.replace(/\?.*$/, '') ? own : null;
+            return own && own !== normalizePath(importer.replace(/\?.*$/, '')) ? own : null;
+        },
+        // The app would build all the same, with the module that it can not use.
+        generateBundle() {
+            const unused = [...byPath.values()].filter((own) => !used.has(own));
+            if (unused.length > 0) this.error(`They take the place of nothing: ${unused.join(', ')}`);
         },
     };
 };
