@@ -11,6 +11,7 @@ What is different is replaced module by module. `OVERRIDES` in `vite/frontend.ts
 | `jwt-token-config` | A WebView has no cookies for the address of the app |
 | `utils/analytics` (web app and editor) | Only with consent, and without addresses of maps |
 | `PersistenceManagerUtils` | The maps of this device are not in the API |
+| `mapLink` (mindplot) | The links between maps have the address of the web app, not the one of this app |
 
 The type check sees the original, so `test/unit/overrides.test.ts` checks that both export the same.
 
@@ -39,6 +40,8 @@ Pages change by loading again, as in the web app (`leaveTo`): the designer of th
 `LocalClient` gives those maps the interface of the API, so the dialogs of the web app work on them inside `<ClientContext value={localClient}>`. Their id says where they are: `local~<folder>~<map>`. What needs an account, such as sharing, is not in their menu.
 
 **A new map** goes where the user says (`NewMapDialog`). The dialog proposes the device from one of its folders and the cloud from the rest. Without an account or a connection only the device is possible, and if the cloud fails while saving, the dialog offers to keep the map on the device.
+
+**The pictures of the list** (`mapPicture.ts`) are drawn here, by `createMapPreview` of mindplot, from the file of the map or from `GET /maps/{id}/document/preview`, which sends only what is drawn. A map is read when it is about to be seen, and again when it changes. Without a picture (too big, damaged, no connection) its first letter is shown.
 
 ## Session
 

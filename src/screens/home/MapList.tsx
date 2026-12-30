@@ -17,7 +17,8 @@ import { useDate } from '@webapp/classes/app-i18n/dates';
 import type { MapInfo } from '@webapp/classes/client';
 import { useIntl } from 'react-intl';
 import { startDragging } from './dragging';
-import { Cards, Cover } from './styled';
+import MapCover from './MapCover';
+import { Cards } from './styled';
 
 export type ViewMode = 'grid' | 'list';
 
@@ -105,9 +106,7 @@ const MapCard = (props: ItemProps) => {
                 draggable
                 onDragStart={(event) => startDragging(map, event)}
             >
-                <Cover aria-hidden of={map.id}>
-                    {[...map.title][0]?.toUpperCase() ?? '?'}
-                </Cover>
+                <MapCover map={map} />
             </CardActionArea>
             <Box sx={{ p: 1.5, pr: 0.5, display: 'flex', alignItems: 'flex-start' }}>
                 <Details map={map} />
@@ -131,8 +130,9 @@ const MapRow = (props: ItemProps) => {
                 underline="none"
                 draggable
                 onDragStart={(event) => startDragging(map, event)}
-                sx={{ flex: 1, minWidth: 0, color: 'text.primary', p: 1 }}
+                sx={{ flex: 1, minWidth: 0, color: 'text.primary', p: 1, display: 'flex', alignItems: 'center', gap: 1.5 }}
             >
+                <MapCover map={map} small />
                 <Details map={map} />
             </Link>
             <Labels map={map} />

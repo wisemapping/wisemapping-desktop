@@ -19,6 +19,7 @@ Maps can be in two places, and you choose where each new or imported one goes:
 | Folders, and dragging maps between them | ✓ | |
 | Move to the cloud | ✓ | |
 | Save a copy on this device | | ✓ |
+| A picture of each map in the list | ✓ | ✓ |
 | Labels | | ✓ |
 | Share with other people, or with a link | | ✓ |
 | Edit with other people in real time | | ✓ |
@@ -45,7 +46,7 @@ Maps can be in two places, and you choose where each new or imported one goes:
 - Copies the maps of WiseMapping Desktop (Electron) the first time. The originals are left where they are.
 - Is in 14 languages, and follows the light or dark look of the system until you choose one.
 
-**Not supported yet**: editing a map of the cloud without a connection (save a copy on the device), updates by itself, images of the maps in the list, and actions on several maps at once.
+**Not supported yet**: editing a map of the cloud without a connection (save a copy on the device), updates by itself, and actions on several maps at once.
 
 | New map | Editor | Phone |
 | --- | --- | --- |
@@ -83,9 +84,9 @@ The settings of a build are in [.env.example](.env.example). How it works inside
 ## Publish a release
 
 1. Set the same version in `package.json` and in `src-tauri/Cargo.toml`, and run `cargo check` in `src-tauri` to update its lock. `scripts/check-version.sh` checks it.
-2. Merge it to `main`, then push the tag: `git tag v0.6.0 && git push origin v0.6.0`.
+2. Merge it to `main`, then push the tag: `git tag v0.6.1 && git push origin v0.6.1`.
 3. Once it is published, run the workflow **Downloads** ([Actions](https://github.com/wisemapping/wisemapping-desktop/actions/workflows/downloads.yml) > Run workflow, or `gh workflow run downloads.yml`). It puts the installers where [www.wisemapping.com](https://www.wisemapping.com/desktop) downloads them, a folder for each version.
-4. Run `scripts/publish-downloads.sh 0.6.0` here, with wise-homepage next to `wiseapp`: it checks that they are there and changes the links (`app/desktop-release.json`). Commit and push it to publish them.
+4. Run `scripts/publish-downloads.sh 0.6.1` here, with wise-homepage next to `wiseapp`: it checks that they are there and changes the links (`app/desktop-release.json`). Commit and push it to publish them.
 
 [release.yml](.github/workflows/release.yml) runs the tests, builds for macOS, Windows and Linux with the same commit of wisemapping-frontend, and publishes the release with the installers and their checksums. A tag with a hyphen (`v0.7.0-1`) is a prerelease; after it there can only be a number, as the `.msi` of Windows takes nothing else. The commit is the last one of the branch in [frontend.ref](frontend.ref); write a tag or a commit there to build with another. To try the installers without publishing, run the workflow **Desktop** by hand.
 

@@ -23,6 +23,8 @@ export const OVERRIDES: Record<string, string> = {
     'editor/src/utils/analytics.ts': 'src/overrides/editor-analytics.ts',
     // The maps of this device are not in the API.
     'webapp/src/components/editor-page/PersistenceManagerUtils.ts': 'src/overrides/fetch-mindmap.ts',
+    // The address of the app is not one that other people can open.
+    'mindplot/src/components/model/mapLink.ts': 'src/overrides/map-link.ts',
 };
 
 /** One copy of each, although both repositories have them: they keep state, or a React context. */

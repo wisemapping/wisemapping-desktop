@@ -19,6 +19,28 @@ test.describe('the maps of this device', () => {
         await expect(app.canvas).toContainText('Kyoto');
     });
 
+    test('show a picture of what they have', async ({ app, page }) => {
+        const picture = app.map('Trip').locator('img');
+        const drawn = async () => decodeURIComponent((await picture.getAttribute('src')) ?? '');
+        await app.createMap('Trip');
+        await app.backToMaps();
+        await expect.poll(drawn).toContain('Trip');
+        expect(await drawn()).not.toContain('Kyoto');
+        expect(await picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+
+        await app.map('Trip').getByRole('link').click();
+        await app.expectEditor();
+        await page.keyboard.press('Tab');
+        await page.keyboard.type('Kyoto');
+        await page.keyboard.press('Enter');
+        await expect(app.canvas).toContainText('Kyoto');
+        await app.backToMaps();
+        await expect.poll(drawn).toContain('Kyoto');
+
+        await page.getByRole('button', { name: 'List' }).click();
+        await expect.poll(drawn).toContain('Kyoto');
+    });
+
     test('are renamed, starred, duplicated and deleted', async ({ app, page }) => {
         await app.createMap('First');
         await app.backToMaps();

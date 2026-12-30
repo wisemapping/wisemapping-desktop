@@ -70,19 +70,27 @@ export const Cards = styled(Box)(({ theme }) => ({
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 230px), 1fr))',
 }));
 
-/** The first letter of the map, in a colour that is always the same for it. */
-export const Cover = styled(Box, { shouldForwardProp: (prop) => prop !== 'of' })<{ of: string }>(({ theme, of }) => {
+/** The place of the picture of a map, or of its first letter, in a colour that is always the same for it. */
+export const Cover = styled(Box, { shouldForwardProp: (prop) => prop !== 'of' && prop !== 'small' })<{
+    of: string;
+    small: boolean;
+}>(({ theme, of, small }) => {
     const { tints } = theme.palette.avatar;
     const hash = [...of].reduce((sum, char) => (sum * 31 + (char.codePointAt(0) ?? 0)) % 9973, 7);
     const tint = tints[hash % tints.length] ?? tints[0];
     return {
-        height: 112,
+        // The one of PICTURE_SIZE.
+        aspectRatio: '2 / 1',
+        overflow: 'hidden',
+        ...(small && { width: 80, flexShrink: 0, borderRadius: 4 }),
         display: 'grid',
         placeItems: 'center',
-        fontSize: 44,
+        fontSize: small ? 18 : 44,
         fontWeight: 700,
         userSelect: 'none',
         color: tint,
         backgroundColor: alpha(tint, 0.14),
     };
 });
+
+export const Picture = styled('img')({ display: 'block', width: '100%', height: '100%' });
