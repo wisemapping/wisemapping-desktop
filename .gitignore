@@ -32,7 +32,6 @@ test-results
 
 # ─── Tauri (Rust shell + generated mobile projects) ──────────────────────
 src-tauri/target
-src-tauri/Cargo.lock
 src-tauri/gen/schemas
 src-tauri/.cargo
 
@@ -96,3 +95,6 @@ ehthumbs.db
 # ─── Misc ────────────────────────────────────────────────────────────────
 .history
 *.tsbuildinfo
+
+# The build for the e2e tests
+dist-e2e

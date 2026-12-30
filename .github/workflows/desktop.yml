@@ -1,0 +1,104 @@
+# The installers for macOS, Windows and Linux, as artifacts of the run. A release calls it (release.yml),
+# and it can be run by hand to try them. What is signed depends on the secrets there are (see the README).
+name: Desktop
+
+on:
+    workflow_call:
+        inputs:
+            frontend-ref:
+                type: string
+                default: ''
+    workflow_dispatch:
+        inputs:
+            frontend-ref:
+                description: Branch, tag or commit of wisemapping-frontend (frontend.ref by default)
+                type: string
+                default: ''
+
+permissions:
+    contents: read
+
+jobs:
+    desktop:
+        name: ${{ matrix.name }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - name: macos
+                      os: macos-latest
+                      targets: aarch64-apple-darwin,x86_64-apple-darwin
+                      args: --target universal-apple-darwin --bundles app,dmg
+                    - name: windows-x64
+                      os: windows-latest
+                      args: --bundles nsis,msi
+                    # The oldest one: an app does not run with a glibc older than that of its build.
+                    - name: linux-x64
+                      os: ubuntu-22.04
+                      args: --bundles deb,rpm,appimage
+                    - name: linux-arm64
+                      os: ubuntu-22.04-arm
+                      args: --bundles deb,rpm,appimage
+        steps:
+            - uses: actions/checkout@v7
+            - name: Install the libraries of the system
+              if: runner.os == 'Linux'
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xdg-utils libfuse2
+            - uses: ./.github/actions/setup
+              with:
+                  frontend-ref: ${{ inputs.frontend-ref }}
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: ${{ matrix.targets }}
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: src-tauri
+                  key: ${{ matrix.name }}
+            - name: Prepare the signature of macOS
+              if: runner.os == 'macOS'
+              env:
+                  CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+                  CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+                  API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+                  API_KEY: ${{ secrets.APPLE_API_KEY }}
+                  API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+              run: |
+                  # The bundler takes an empty variable for a value: they are only set when there is one.
+                  if [ -z "$CERTIFICATE" ]; then
+                      echo "::warning::Without APPLE_CERTIFICATE, the app is not signed: macOS asks before opening it."
+                      echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+                      exit 0
+                  fi
+                  {
+                      echo "APPLE_CERTIFICATE=$(printf %s "$CERTIFICATE" | tr -d '\r\n ')"
+                      echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"
+                  } >> "$GITHUB_ENV"
+                  if [ -n "$API_KEY_P8" ]; then
+                      printf %s "$API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey_$API_KEY.p8"
+                      {
+                          echo "APPLE_API_ISSUER=$API_ISSUER"
+                          echo "APPLE_API_KEY=$API_KEY"
+                          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey_$API_KEY.p8"
+                      } >> "$GITHUB_ENV"
+                  else
+                      echo "::warning::Without APPLE_API_KEY_P8, the app is signed but not notarized."
+                  fi
+            - name: Build
+              run: yarn tauri build ${{ matrix.args }}
+            - name: Collect the installers
+              shell: bash
+              run: |
+                  mkdir installers
+                  find src-tauri/target -path '*/release/bundle/*' -type f \
+                      \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
+                      -exec cp {} installers/ \;
+                  ls -l installers
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: installers-${{ matrix.name }}
+                  path: installers/*
+                  if-no-files-found: error

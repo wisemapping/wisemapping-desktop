@@ -1,0 +1,84 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_call:
+        inputs:
+            frontend-ref:
+                type: string
+                default: ''
+    workflow_dispatch:
+        inputs:
+            frontend-ref:
+                description: Branch, tag or commit of wisemapping-frontend (frontend.ref by default)
+                type: string
+                default: ''
+
+permissions:
+    contents: read
+
+jobs:
+    app:
+        name: Types, tests and build
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+            - uses: ./.github/actions/setup
+              with:
+                  frontend-ref: ${{ inputs.frontend-ref }}
+            - run: yarn build
+            - run: yarn test:unit
+            # Chrome is in the image of the runner.
+            - run: yarn test:e2e
+            - uses: actions/upload-artifact@v7
+              if: failure()
+              with:
+                  name: playwright-report
+                  path: playwright-report
+                  if-no-files-found: ignore
+
+    shell:
+        name: Rust, ${{ matrix.name }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { name: Linux, os: ubuntu-latest }
+                    - { name: Windows, os: windows-latest }
+                    - { name: macOS, os: macos-latest }
+                    - { name: iOS, os: macos-latest, target: aarch64-apple-ios }
+        steps:
+            - uses: actions/checkout@v7
+            - name: Install the libraries of the system
+              if: runner.os == 'Linux'
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy, rustfmt
+                  targets: ${{ matrix.target }}
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: src-tauri
+                  key: ${{ matrix.name }}
+            # The shell includes the page, which this job does not build.
+            - run: mkdir -p dist
+              shell: bash
+            - run: cargo fmt --check
+              if: matrix.name == 'Linux'
+              working-directory: src-tauri
+            - run: cargo clippy --locked --all-targets -- -D warnings
+              if: ${{ !matrix.target }}
+              working-directory: src-tauri
+            - run: cargo test --locked
+              if: ${{ !matrix.target }}
+              working-directory: src-tauri
+            - run: cargo clippy --locked --lib --target ${{ matrix.target }} -- -D warnings
+              if: ${{ matrix.target }}
+              working-directory: src-tauri

@@ -1,152 +1,219 @@
-/**
- * Filesystem-backed CRUD for local maps. Mirrors wisemapping-desktop's
- * FileManager: one .wxml file per map, organized into folders. Files
- * live under the user's Documents folder so they're discoverable from
- * Finder / Explorer / Files:
- *
- *   ~/Documents/WiseMapping/<folderId>/<mapId>.wxml         (macOS, Linux, Windows)
- *   <app-sandbox>/Documents/WiseMapping/<folderId>/...      (iOS — Files app exposes the sandboxed Documents dir)
- *
- * Tauri's BaseDirectory.Document picks the right path on every target.
- * The folder *names* and IDs come from `localFolders.ts` (localStorage);
- * this module owns the actual file content. Map metadata (title) is
- * extracted from the central topic of each .wxml on read.
- */
-import {
-    BaseDirectory,
-    create,
-    exists,
-    mkdir,
-    readDir,
-    readTextFile,
-    remove,
-    stat,
-    writeTextFile,
-} from '@tauri-apps/plugin-fs';
+import { trackWork } from '../platform/pendingWork';
+import { files } from './files';
+import type { LocalMapRef } from './mapRef';
 
-const ROOT = 'WiseMapping';
-const BASE = BaseDirectory.Document;
-
-export interface LocalMapMetadata {
+export type LocalFolder = {
     id: string;
-    folderId: string;
+    /** Undefined while the user has not named it: the app shows a name in the user's language. */
+    name?: string | undefined;
+};
+
+/** What a file does not say of its map. */
+type MapDetails = { title?: string; description?: string; starred?: boolean };
+
+/** Next to the maps of each folder, so that a copy of the folder has it too. */
+type FolderFile = { name?: string | undefined; maps: Record<string, MapDetails> };
+
+export type LocalMap = LocalMapRef & {
     title: string;
-    /** ms since epoch, from the file's mtime. */
+    description: string;
+    starred: boolean;
+    /** In milliseconds. */
     modified: number;
-}
+};
 
-const DEFAULT_XML = (title: string) =>
-    `<map name="local" version="tango" theme="prism" layout="mindmap">\n` +
-    `    <topic central="true" text="${escapeXml(title)}" id="1" fontStyle=";;#ffffff;;;"/>\n` +
-    `</map>`;
+export const DEFAULT_FOLDER_ID = 'my-maps';
+/** Where the maps of the previous desktop app are copied to (src-tauri/src/electron_maps.rs). */
+export const ELECTRON_FOLDER_ID = 'wisemapping-desktop';
 
-function escapeXml(s: string): string {
-    return s
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-}
+const EXTENSION = '.wxml';
+const LEGACY_FOLDERS_KEY = 'wisemapping.localFolders';
 
-function folderPath(folderId: string): string {
-    return `${ROOT}/${folderId}`;
-}
+const folderFile = (folderId: string): string => `${folderId}/folder.json`;
+const mapFile = ({ folderId, mapId }: LocalMapRef): string => `${folderId}/${mapId}${EXTENSION}`;
 
-function mapPath(folderId: string, mapId: string): string {
-    return `${folderPath(folderId)}/${mapId}.wxml`;
-}
+const newId = (): string => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-function uuid(): string {
-    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
+/** One change at a time, and all of them end before the window closes. */
+let lastChange: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
+    const result = lastChange.then(change, change);
+    lastChange = result;
+    return trackWork(result);
+};
 
-function titleFromXml(xml: string): string {
-    const m = xml.match(/<topic[^>]*central="true"[^>]*text="([^"]*)"/);
-    return m ? unescapeXml(m[1]) : 'Untitled';
-}
-
-function unescapeXml(s: string): string {
-    return s
-        .replace(/&quot;/g, '"')
-        .replace(/&gt;/g, '>')
-        .replace(/&lt;/g, '<')
-        .replace(/&amp;/g, '&');
-}
-
-async function ensureRoot(): Promise<void> {
-    if (!(await exists(ROOT, { baseDir: BASE }))) {
-        await mkdir(ROOT, { baseDir: BASE, recursive: true });
+const readFolder = async (folderId: string): Promise<FolderFile> => {
+    try {
+        const parsed = JSON.parse((await files.read(folderFile(folderId))) ?? '{}') as Partial<FolderFile>;
+        return { name: parsed.name, maps: parsed.maps ?? {} };
+    } catch (error) {
+        // The maps have to be found all the same: only their descriptions and stars are lost.
+        console.error(`The details of the folder ${folderId} could not be read`, error);
+        return { maps: {} };
     }
-}
+};
 
+const changeFolder = async (folderId: string, change: (folder: FolderFile) => void): Promise<void> => {
+    const folder = await readFolder(folderId);
+    change(folder);
+    await files.write(folderFile(folderId), JSON.stringify(folder, undefined, 2));
+};
+
+const changeDetails = ({ folderId, mapId }: LocalMapRef, details: MapDetails): Promise<void> =>
+    changeFolder(folderId, ({ maps }) => {
+        maps[mapId] = { ...maps[mapId], ...details };
+    });
+
+const titleOf = (xml: string): string | undefined => {
+    const central = new DOMParser().parseFromString(xml, 'text/xml').querySelector('topic[central="true"]');
+    const text = central?.getAttribute('text') ?? central?.querySelector(':scope > text')?.textContent;
+    return text?.replace(/\s+/g, ' ').trim() || undefined;
+};
+
+const emptyMap = (title: string): string => {
+    const doc = document.implementation.createDocument(null, 'map');
+    const map = doc.documentElement;
+    map.setAttribute('name', 'local');
+    map.setAttribute('version', 'tango');
+    map.setAttribute('theme', 'prism');
+    map.setAttribute('layout', 'mindmap');
+    const topic = doc.createElement('topic');
+    topic.setAttribute('central', 'true');
+    topic.setAttribute('text', title);
+    topic.setAttribute('id', '1');
+    map.appendChild(topic);
+    return new XMLSerializer().serializeToString(doc);
+};
+
+/** The first versions had the names of the folders in the storage of the WebView. */
+const migrateLegacyFolders = async (): Promise<void> => {
+    const stored = localStorage.getItem(LEGACY_FOLDERS_KEY);
+    if (stored === null) return;
+    let legacy: { id: string; name: string }[] = [];
+    try {
+        legacy = JSON.parse(stored) as typeof legacy;
+    } catch (error) {
+        console.error('The names of the folders could not be read', error);
+    }
+    for (const { id, name } of legacy) {
+        await files.makeFolder(id);
+        await changeFolder(id, (folder) => {
+            folder.name ??= name;
+        });
+    }
+    localStorage.removeItem(LEGACY_FOLDERS_KEY);
+};
+
+const listFolderIds = async (): Promise<string[]> =>
+    (await files.list('')).filter(({ name, isFolder }) => isFolder && !name.startsWith('.')).map(({ name }) => name);
+
+const requireMap = async (ref: LocalMapRef): Promise<string> => {
+    const xml = await files.read(mapFile(ref));
+    if (xml === undefined) throw new Error(`There is no map ${mapFile(ref)}`);
+    return xml;
+};
+
+const readMap = async (ref: LocalMapRef, details: MapDetails = {}): Promise<LocalMap> => ({
+    ...ref,
+    title: details.title ?? titleOf(await requireMap(ref)) ?? ref.mapId,
+    description: details.description ?? '',
+    starred: details.starred ?? false,
+    modified: await files.modified(mapFile(ref)),
+});
+
+const createMap = async (
+    folderId: string,
+    details: MapDetails & { title: string },
+    xml = emptyMap(details.title),
+): Promise<LocalMapRef> => {
+    const ref = { folderId, mapId: newId() };
+    await files.makeFolder(folderId);
+    await files.write(mapFile(ref), xml);
+    await changeDetails(ref, details);
+    return ref;
+};
+
+const deleteMap = async (ref: LocalMapRef): Promise<void> => {
+    await files.remove(mapFile(ref));
+    await changeFolder(ref.folderId, ({ maps }) => {
+        delete maps[ref.mapId];
+    });
+};
+
+/** The maps kept on this device. The files are what there is: nothing else lists them. */
 export const localMapStore = {
-    /** Make sure the per-folder directory exists. Safe to call repeatedly. */
-    async ensureFolder(folderId: string): Promise<void> {
-        await ensureRoot();
-        const path = folderPath(folderId);
-        if (!(await exists(path, { baseDir: BASE }))) {
-            await mkdir(path, { baseDir: BASE, recursive: true });
-        }
-    },
-
-    async removeFolder(folderId: string): Promise<void> {
-        const path = folderPath(folderId);
-        if (await exists(path, { baseDir: BASE })) {
-            await remove(path, { baseDir: BASE, recursive: true });
-        }
-    },
-
-    async listMaps(folderId: string): Promise<LocalMapMetadata[]> {
-        await this.ensureFolder(folderId);
-        const entries = await readDir(folderPath(folderId), { baseDir: BASE });
-        const wxml = entries.filter((e) => e.isFile && e.name?.endsWith('.wxml'));
-        const out: LocalMapMetadata[] = [];
-        for (const e of wxml) {
-            const id = e.name!.slice(0, -'.wxml'.length);
-            const path = mapPath(folderId, id);
-            try {
-                const xml = await readTextFile(path, { baseDir: BASE });
-                let modified = 0;
-                try {
-                    const s = await stat(path, { baseDir: BASE });
-                    // s.mtime is a Date | null
-                    modified = s.mtime ? new Date(s.mtime).getTime() : 0;
-                } catch {
-                    // stat optional — if unavailable just leave modified at 0.
-                }
-                out.push({ id, folderId, title: titleFromXml(xml), modified });
-            } catch (err) {
-                console.error(`Skipping unreadable local map ${path}:`, err);
+    folders: (): Promise<LocalFolder[]> =>
+        inTurn(async () => {
+            await migrateLegacyFolders();
+            let ids = await listFolderIds();
+            if (ids.length === 0) {
+                await files.makeFolder(DEFAULT_FOLDER_ID);
+                ids = [DEFAULT_FOLDER_ID];
             }
-        }
-        return out.sort((a, b) => b.modified - a.modified);
+            const folders = await Promise.all(ids.map(async (id) => ({ id, name: (await readFolder(id)).name })));
+            return folders.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+        }),
+
+    addFolder: (name: string): Promise<LocalFolder> =>
+        inTurn(async () => {
+            const id = `folder-${newId()}`;
+            await files.makeFolder(id);
+            await changeFolder(id, (folder) => {
+                folder.name = name;
+            });
+            return { id, name };
+        }),
+
+    renameFolder: (id: string, name: string): Promise<void> =>
+        inTurn(() =>
+            changeFolder(id, (folder) => {
+                folder.name = name;
+            }),
+        ),
+
+    /** With all its maps. */
+    deleteFolder: (id: string): Promise<void> => inTurn(() => files.remove(id)),
+
+    /** The last changed first. A map that can not be read is left out. */
+    async maps(folderId: string): Promise<LocalMap[]> {
+        const [entries, { maps: details }] = await Promise.all([files.list(folderId), readFolder(folderId)]);
+        const ids = entries
+            .filter(({ name, isFolder }) => !isFolder && name.endsWith(EXTENSION))
+            .map(({ name }) => name.slice(0, -EXTENSION.length));
+        const read = await Promise.all(
+            ids.map((mapId) =>
+                readMap({ folderId, mapId }, details[mapId]).catch((error: unknown) => {
+                    console.error(`The map ${mapId} could not be read`, error);
+                    return undefined;
+                }),
+            ),
+        );
+        return read.filter((map) => map !== undefined).sort((a, b) => b.modified - a.modified);
     },
 
-    async loadMapXml(folderId: string, mapId: string): Promise<string> {
-        return await readTextFile(mapPath(folderId, mapId), { baseDir: BASE });
+    async map(ref: LocalMapRef): Promise<LocalMap> {
+        const { maps } = await readFolder(ref.folderId);
+        // Also when its title is known, that it is there.
+        await requireMap(ref);
+        return readMap(ref, maps[ref.mapId]);
     },
 
-    async saveMapXml(folderId: string, mapId: string, xml: string): Promise<void> {
-        await this.ensureFolder(folderId);
-        await writeTextFile(mapPath(folderId, mapId), xml, { baseDir: BASE });
-    },
+    load: (ref: LocalMapRef): Promise<string> => requireMap(ref),
 
-    async createMap(folderId: string, title: string): Promise<LocalMapMetadata> {
-        await this.ensureFolder(folderId);
-        const id = uuid();
-        const xml = DEFAULT_XML(title);
-        const path = mapPath(folderId, id);
-        // `create` opens for writing and truncates if exists.
-        const file = await create(path, { baseDir: BASE });
-        await file.write(new TextEncoder().encode(xml));
-        await file.close();
-        return { id, folderId, title, modified: Date.now() };
-    },
+    save: (ref: LocalMapRef, xml: string): Promise<void> => inTurn(() => files.write(mapFile(ref), xml)),
 
-    async deleteMap(folderId: string, mapId: string): Promise<void> {
-        const path = mapPath(folderId, mapId);
-        if (await exists(path, { baseDir: BASE })) {
-            await remove(path, { baseDir: BASE });
-        }
-    },
+    create: (folderId: string, details: MapDetails & { title: string }, xml?: string): Promise<LocalMapRef> =>
+        inTurn(() => createMap(folderId, details, xml)),
+
+    update: (ref: LocalMapRef, details: MapDetails): Promise<void> => inTurn(() => changeDetails(ref, details)),
+
+    delete: (ref: LocalMapRef): Promise<void> => inTurn(() => deleteMap(ref)),
+
+    moveTo: (ref: LocalMapRef, folderId: string): Promise<void> =>
+        inTurn(async () => {
+            if (ref.folderId === folderId) return;
+            const { title, description, starred } = await readMap(ref, (await readFolder(ref.folderId)).maps[ref.mapId]);
+            await createMap(folderId, { title, description, starred }, await requireMap(ref));
+            await deleteMap(ref);
+        }),
 };

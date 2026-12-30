@@ -1,55 +1,34 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import { resolve } from 'path';
+import { fromFrontend } from './vite/frontend.ts';
 
-const host = process.env.TAURI_DEV_HOST;
-
-// Source-tree aliases for @wisemapping/* — the published UMD bundles use
-// dynamic require() which Vite/ESM can't load. Mirrors what
-// wisemapping-desktop does in its electron.vite.config.ts.
-const FRONTEND = resolve(__dirname, '../wisemapping-frontend');
+const host = process.env['TAURI_DEV_HOST'];
 
 export default defineConfig({
-    plugins: [react()],
+    plugins: [react(), ...fromFrontend()],
     clearScreen: false,
-    resolve: {
-        alias: {
-            '@wisemapping/web2d': resolve(FRONTEND, 'packages/web2d/src/index.ts'),
-            '@wisemapping/mindplot/src': resolve(FRONTEND, 'packages/mindplot/src'),
-            '@wisemapping/mindplot': resolve(FRONTEND, 'packages/mindplot/src/index.ts'),
-            '@wisemapping/editor/src': resolve(FRONTEND, 'packages/editor/src'),
-            '@wisemapping/editor': resolve(FRONTEND, 'packages/editor/src/index.ts'),
-            // Pin a single instance of React + MUI so the editor source
-            // doesn't pull a duplicate from frontend's node_modules.
-            react: resolve(__dirname, 'node_modules/react'),
-            'react-dom': resolve(__dirname, 'node_modules/react-dom'),
-            '@mui/material': resolve(__dirname, 'node_modules/@mui/material'),
-            '@mui/icons-material': resolve(__dirname, 'node_modules/@mui/icons-material'),
-            '@emotion/react': resolve(__dirname, 'node_modules/@emotion/react'),
-            '@emotion/styled': resolve(__dirname, 'node_modules/@emotion/styled'),
-        },
-    },
     server: {
         port: 5173,
         strictPort: true,
         host: host || false,
-        hmr: host ? { protocol: 'ws', host, port: 5174 } : undefined,
+        ...(host && { hmr: { protocol: 'ws', host, port: 5174 } }),
         watch: { ignored: ['**/src-tauri/**'] },
+        // The sources of wisemapping-frontend, and what they import.
+        fs: { allow: ['..'] },
     },
     envPrefix: ['VITE_', 'TAURI_ENV_*'],
-    optimizeDeps: {
-        include: [
-            '@tauri-apps/plugin-dialog',
-            '@tauri-apps/plugin-opener',
-            '@tauri-apps/plugin-os',
-            '@tauri-apps/plugin-fs',
-            '@tauri-apps/api',
-        ],
-    },
     build: {
-        target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13',
-        minify: !process.env.TAURI_ENV_DEBUG ? 'esbuild' : false,
-        sourcemap: !!process.env.TAURI_ENV_DEBUG,
+        // The WebViews of the systems the app is for (see "minimumSystemVersion" in tauri.conf.json).
+        target: process.env['TAURI_ENV_PLATFORM'] === 'windows' ? 'chrome111' : 'safari16.4',
+        minify: !process.env['TAURI_ENV_DEBUG'],
+        sourcemap: !!process.env['TAURI_ENV_DEBUG'],
         outDir: 'dist',
+        // They are read from the disk: their size is not what a download would be.
+        chunkSizeWarningLimit: 3000,
+    },
+    test: {
+        environment: 'jsdom',
+        include: ['test/unit/**/*.test.{ts,tsx}'],
+        restoreMocks: true,
     },
 });

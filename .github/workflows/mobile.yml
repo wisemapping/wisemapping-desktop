@@ -1,0 +1,138 @@
+# The apps for Android and iOS, as artifacts of the run, and in the stores when it is asked for. It is
+# run by hand: a release has the installers of the desktop, and does not wait for the stores.
+name: Mobile
+
+on:
+    workflow_dispatch:
+        inputs:
+            frontend-ref:
+                description: Branch, tag or commit of wisemapping-frontend (frontend.ref by default)
+                type: string
+                default: ''
+            to-stores:
+                description: Send the apps to App Store Connect and Google Play
+                type: boolean
+                default: false
+
+permissions:
+    contents: read
+
+jobs:
+    android:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        env:
+            KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+            HAS_PLAY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT != '' }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: ./.github/actions/setup
+              with:
+                  frontend-ref: ${{ inputs.frontend-ref }}
+            - uses: actions/setup-java@v6
+              with:
+                  distribution: temurin
+                  java-version: 17
+            - name: Choose the NDK of the runner
+              run: echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: src-tauri
+                  key: android
+            - name: Generate the project, with the icons of the app
+              run: |
+                  yarn tauri android init --ci
+                  cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+            - run: yarn tauri android build --apk --aab
+            - name: Sign
+              if: env.KEYSTORE != ''
+              env:
+                  STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+                  KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+                  KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+              run: |
+                  mkdir installers
+                  version="$(node -p 'require("./package.json").version')"
+                  printf %s "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+                  apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)"
+                  aab="$(find src-tauri/gen/android/app/build/outputs/bundle -name '*release*.aab' | head -1)"
+                  tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+                  "$tools/zipalign" -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+                  "$tools/apksigner" sign --ks "$RUNNER_TEMP/upload.jks" --ks-key-alias "$KEY_ALIAS" \
+                      --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+                      --out "installers/WiseMapping_${version}_android.apk" "$RUNNER_TEMP/aligned.apk"
+                  jarsigner -keystore "$RUNNER_TEMP/upload.jks" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
+                      -signedjar "$RUNNER_TEMP/WiseMapping.aab" "$aab" "$KEY_ALIAS"
+            - name: Say that it is not signed
+              if: env.KEYSTORE == ''
+              run: echo "::warning::Without ANDROID_KEYSTORE, the app can not be installed, and it is not kept."
+            - uses: actions/upload-artifact@v7
+              if: env.KEYSTORE != ''
+              with:
+                  name: installers-android
+                  path: installers/*
+                  if-no-files-found: error
+            - name: Send it to the internal testing of Google Play
+              if: inputs.to-stores && env.KEYSTORE != '' && env.HAS_PLAY == 'true'
+              uses: r0adkll/upload-google-play@v1
+              with:
+                  serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+                  packageName: com.wisemapping.mobile
+                  releaseFiles: ${{ runner.temp }}/WiseMapping.aab
+                  track: internal
+
+    ios:
+        runs-on: macos-latest
+        timeout-minutes: 90
+        env:
+            API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+            TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        steps:
+            - name: Say that it can not be signed
+              if: env.API_KEY_P8 == '' || env.TEAM == ''
+              run: echo "::warning::Without APPLE_API_KEY_P8 and APPLE_TEAM_ID there is no app for iOS. CI still compiles its shell."
+            - uses: actions/checkout@v7
+              if: env.API_KEY_P8 != '' && env.TEAM != ''
+            - uses: ./.github/actions/setup
+              if: env.API_KEY_P8 != '' && env.TEAM != ''
+              with:
+                  frontend-ref: ${{ inputs.frontend-ref }}
+            - uses: dtolnay/rust-toolchain@stable
+              if: env.API_KEY_P8 != '' && env.TEAM != ''
+              with:
+                  targets: aarch64-apple-ios
+            - uses: Swatinem/rust-cache@v2
+              if: env.API_KEY_P8 != '' && env.TEAM != ''
+              with:
+                  workspaces: src-tauri
+                  key: ios
+            - name: Build and sign
+              if: env.API_KEY_P8 != '' && env.TEAM != ''
+              env:
+                  APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+                  APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+              run: |
+                  mkdir -p ~/.appstoreconnect/private_keys
+                  key="$HOME/.appstoreconnect/private_keys/AuthKey_$APPLE_API_KEY.p8"
+                  printf %s "$API_KEY_P8" | base64 --decode > "$key"
+                  # Each one that is sent needs another build number.
+                  APPLE_API_KEY_PATH="$key" APPLE_DEVELOPMENT_TEAM="$TEAM" \
+                      yarn tauri ios build --export-method app-store-connect --build-number "$GITHUB_RUN_NUMBER"
+            - uses: actions/upload-artifact@v7
+              if: env.API_KEY_P8 != '' && env.TEAM != ''
+              with:
+                  # Not one of the installers: it can only be installed from the store.
+                  name: ios-app-store
+                  path: src-tauri/gen/apple/build/**/*.ipa
+                  if-no-files-found: error
+            - name: Send it to App Store Connect
+              if: inputs.to-stores && env.API_KEY_P8 != '' && env.TEAM != ''
+              env:
+                  APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+                  APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+              run: |
+                  ipa="$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)"
+                  xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"

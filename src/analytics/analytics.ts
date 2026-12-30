@@ -18,6 +18,8 @@
  *     events (`mindmap_create_local`, `login_success`, ...) and
  *     anonymous parameters (`is_guest`, `app_version`).
  */
+import { version } from '../../package.json';
+import { platformKind, USE_MOCK, type PlatformKind } from '../platform/env';
 import { consent } from './consent';
 
 declare global {
@@ -35,12 +37,10 @@ const DEFAULT_MEASUREMENT_ID = 'G-RSDEJH16YM';
 const ENV_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID;
 const MEASUREMENT_ID =
     ENV_MEASUREMENT_ID === '' ? '' : (ENV_MEASUREMENT_ID ?? DEFAULT_MEASUREMENT_ID);
-const USE_MOCK = String(import.meta.env.VITE_WISEMAPPING_USE_MOCK ?? '').toLowerCase() === 'true';
-const APP_VERSION = '0.1.0'; // keep in sync with package.json
 
 let initialized = false;
 let scriptLoaded = false;
-let platformTag: 'desktop' | 'mobile' | 'web' = 'web';
+let platformTag: PlatformKind = 'web';
 
 function dnt(): boolean {
     const v = navigator.doNotTrack;
@@ -67,23 +67,14 @@ function isAvailable(): boolean {
     return isAnalyticsAvailable();
 }
 
-async function detectPlatform(): Promise<'desktop' | 'mobile' | 'web'> {
-    const inTauri = typeof (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined';
-    if (!inTauri) return 'web';
-    try {
-        const { platform } = await import('@tauri-apps/plugin-os');
-        const p = platform();
-        return p === 'ios' || p === 'android' ? 'mobile' : 'desktop';
-    } catch {
-        return 'desktop';
-    }
-}
-
 function ensureGtagBootstrap(): void {
     if (window.dataLayer && typeof window.gtag === 'function') return;
     window.dataLayer = window.dataLayer ?? [];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    window.gtag = function gtag(...args: unknown[]) { window.dataLayer.push(args as any); };
+    // gtag.js reads the `arguments` object: it ignores an array.
+    window.gtag = function gtag() {
+        // eslint-disable-next-line prefer-rest-params
+        window.dataLayer.push(arguments);
+    };
 }
 
 function loadGtagScript(): void {
@@ -95,17 +86,17 @@ function loadGtagScript(): void {
     scriptLoaded = true;
 }
 
-function configureGa(platform: 'desktop' | 'mobile' | 'web'): void {
+function configureGa(platform: PlatformKind): void {
     window.gtag('js', new Date());
     window.gtag('config', MEASUREMENT_ID, {
         anonymize_ip: true,
         send_page_view: false, // we send our own with no PII
         app_platform: platform,
-        app_version: APP_VERSION,
+        app_version: version,
     });
     window.gtag('set', 'user_properties', {
         app_platform: platform,
-        app_version: APP_VERSION,
+        app_version: version,
     });
 }
 
@@ -138,7 +129,7 @@ export async function initAnalytics(): Promise<void> {
         });
         if (state === 'granted' && !scriptLoaded) {
             loadGtagScript();
-            platformTag = await detectPlatform();
+            platformTag = platformKind();
             configureGa(platformTag);
         }
     };
@@ -171,6 +162,6 @@ export function track(event: string, params: Record<string, string | number | bo
 }
 
 /** Page-view event with the active "screen" name only (no URL, no params). */
-export function trackPageView(screen: 'login' | 'home' | 'editor' | 'guest_home'): void {
+export function trackPageView(screen: 'login' | 'home' | 'editor' | 'local_editor' | 'guest_home'): void {
     track('screen_view', { screen_name: screen });
 }

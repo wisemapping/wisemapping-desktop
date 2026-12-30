@@ -1,67 +1,81 @@
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+mod electron_maps;
+mod http;
+#[cfg(desktop)]
+mod menu;
+mod socket;
 
-#[derive(Deserialize)]
-struct ApiRequest {
-    method: String,
-    url: String,
-    #[serde(default)]
-    headers: HashMap<String, String>,
-    #[serde(default)]
-    body: Option<String>,
-}
-
-#[derive(Serialize)]
-struct ApiResponse {
-    status: u16,
-    headers: HashMap<String, String>,
-    body: String,
-}
-
-/// HTTP command that gives the renderer full control over headers — including
-/// Origin / Referer, which @tauri-apps/plugin-http forces through `new Request()`
-/// (the standard fetch flow auto-injects the WebView's Origin and the plugin's
-/// merge step prevents us from overriding it). Going through reqwest directly
-/// keeps wise-api's Spring CORS filter happy.
-#[tauri::command]
-async fn api_request(req: ApiRequest) -> Result<ApiResponse, String> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| format!("client build: {e}"))?;
-
-    let method = reqwest::Method::from_bytes(req.method.as_bytes())
-        .map_err(|e| format!("invalid method: {e}"))?;
-
-    let mut builder = client.request(method, &req.url);
-    for (k, v) in &req.headers {
-        builder = builder.header(k, v);
-    }
-    if let Some(body) = req.body {
-        builder = builder.body(body);
-    }
-
-    let resp = builder.send().await.map_err(|e| format!("send: {e}"))?;
-    let status = resp.status().as_u16();
-    let mut headers = HashMap::new();
-    for (k, v) in resp.headers() {
-        if let Ok(s) = v.to_str() {
-            headers.insert(k.as_str().to_string(), s.to_string());
-        }
-    }
-    let body = resp.text().await.map_err(|e| format!("read body: {e}"))?;
-
-    Ok(ApiResponse { status, headers, body })
-}
+use tauri::{webview::PageLoadEvent, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+
+    // The first plugin, as its documentation asks for. On Windows and Linux the system opens the
+    // app again to give it a link: this one gets it.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+
+    builder = builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        // The page takes care of its links: some open here, in another window (src/platform).
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![api_request])
+        .manage(http::Http::new())
+        .manage(socket::Sockets::default())
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                webview
+                    .state::<socket::Sockets>()
+                    .close_all_of(webview.label());
+            }
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                window
+                    .state::<socket::Sockets>()
+                    .close_all_of(window.label());
+            }
+        });
+
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .menu(menu::build)
+            .on_menu_event(|app, event| menu::on_event(app, event.id().as_ref()))
+            .invoke_handler(tauri::generate_handler![
+                http::api_request,
+                socket::socket_open,
+                socket::socket_send,
+                socket::socket_close,
+                electron_maps::import_electron_maps,
+                menu::print_page,
+            ]);
+    }
+    #[cfg(mobile)]
+    {
+        builder = builder.invoke_handler(tauri::generate_handler![
+            http::api_request,
+            socket::socket_open,
+            socket::socket_send,
+            socket::socket_close,
+            electron_maps::import_electron_maps,
+        ]);
+    }
+
+    builder
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -69,6 +83,15 @@ pub fn run() {
                         .level(log::LevelFilter::Info)
                         .build(),
                 )?;
+            }
+            // An installer registers the links of the app. An AppImage has none, nor has the
+            // development build of Windows.
+            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.deep_link().register_all() {
+                    log::warn!("The links of the app could not be registered: {error}");
+                }
             }
             Ok(())
         })

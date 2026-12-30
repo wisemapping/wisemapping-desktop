@@ -1,156 +1,229 @@
-import { useState } from 'react';
-import {
-    Alert,
-    Box,
-    Button,
-    Card,
-    CardContent,
-    CircularProgress,
-    Divider,
-    Link,
-    Stack,
-    TextField,
-    Typography,
-} from '@mui/material';
-import { openUrl } from '@tauri-apps/plugin-opener';
-import { useAuth } from './AuthContext';
-import type { LoginErrorInfo } from '../api';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
+import Stack from '@mui/material/Stack';
+import { styled, useTheme } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import { useMutation } from '@tanstack/react-query';
+import AppConfig from '@webapp/classes/app-config';
+import type { ErrorInfo } from '@webapp/classes/client';
+import FacebookButton from '@webapp/components/common/facebook-button';
+import GoogleButton from '@webapp/components/common/google-button';
+import OidcButton from '@webapp/components/common/oidc-button';
+import Separator from '@webapp/components/common/separator';
+import GlobalError from '@webapp/components/form/global-error';
+import Input from '@webapp/components/form/input';
+import SubmitButton from '@webapp/components/form/submit-button';
+import FormContainer from '@webapp/components/layout/form-container';
+import { TermsNotice } from '@webapp/components/layout/styled';
+import { leaveTo, safeRedirectPath } from '@webapp/utils/redirect';
+import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from 'react';
+import { FormattedMessage, useIntl } from 'react-intl';
+import { useSearchParams } from 'react-router';
+import { track, trackPageView } from '../analytics/analytics';
+import { USE_MOCK, WEB_URL } from '../platform/env';
+import { openExternal } from '../platform/links';
+import { tell } from '../toast';
+import { startBrowserSignIn } from './browserSignIn';
+import { guest } from './guest';
+import { endSession, isSignedIn, signIn } from './session';
+import { tokenStore } from './tokenStore';
 
-const WEB_URL = (import.meta.env.VITE_WISEMAPPING_WEB_URL ?? 'https://app.wisemapping.com').replace(/\/$/, '');
-const REGISTRATION_URL = `${WEB_URL}/c/registration`;
-const FORGOT_PASSWORD_URL = `${WEB_URL}/c/forgot-password`;
+const Header = styled('header')(({ theme }) => ({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing(2),
+    padding: theme.spacing(1.25, 3.75),
+    [theme.breakpoints.down('sm')]: { paddingInline: theme.spacing(2) },
+}));
 
-const openExternal = async (url: string) => {
-    try {
-        await openUrl(url);
-    } catch {
-        // Fallback for non-Tauri (browser dev) contexts.
-        window.open(url, '_blank', 'noopener,noreferrer');
-    }
-};
+/** As wide as the button that sends it, which the web app fixes. */
+const Column = styled('div')({ maxWidth: 304, marginInline: 'auto' });
 
-export default function LoginScreen() {
-    const { login, enterGuestMode } = useAuth();
+const SiteLink = ({ page, children }: { page: string; children: ReactNode }) => (
+    <Link href={`https://www.wisemapping.com/${page}`} target="_blank">
+        {children}
+    </Link>
+);
+
+/** The login of the web app, with what is different in an app: the browser, and no account. */
+const LoginScreen = () => {
+    const intl = useIntl();
+    const theme = useTheme();
+    const [searchParams] = useSearchParams();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [isInBrowser, setIsInBrowser] = useState(false);
+    // Stable, for each field to be rendered only when it changes (see Input).
+    const onEmail = useCallback((event: ChangeEvent<HTMLInputElement>) => setEmail(event.target.value), []);
+    const onPassword = useCallback((event: ChangeEvent<HTMLInputElement>) => setPassword(event.target.value), []);
+    const target = safeRedirectPath(searchParams.get('redirect') ?? undefined);
 
-    const onSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError(null);
-        setSubmitting(true);
-        try {
-            await login({ email, password });
-        } catch (err) {
-            const info = err as LoginErrorInfo;
-            setError(info.msg ?? 'Invalid email or password.');
-        } finally {
-            setSubmitting(false);
+    useEffect(() => {
+        trackPageView('login');
+        if (USE_MOCK) {
+            endSession();
+            return undefined;
         }
+        if (isSignedIn()) {
+            // Whoever comes with a session that the API does not take any more has to sign in again.
+            AppConfig.getClient()
+                .fetchAccountInfo()
+                .then(
+                    () => leaveTo(target),
+                    (error: ErrorInfo) => (error.isAuth ? endSession() : leaveTo(target)),
+                );
+        }
+        // Signed in from the browser, or in another window.
+        return tokenStore.subscribe((token) => token && leaveTo(target));
+    }, [target]);
+
+    const login = useMutation<void, ErrorInfo>({
+        mutationFn: () => signIn(email, password),
+        onSuccess: () => leaveTo(target),
+    });
+
+    const submit = (event: SyntheticEvent): void => {
+        event.preventDefault();
+        login.mutate();
+    };
+
+    const goToBrowser = (): void => {
+        startBrowserSignIn().then(
+            (url) => {
+                setIsInBrowser(true);
+                openExternal(url);
+            },
+            (error: unknown) => {
+                console.error('The sign-in with the browser could not start', error);
+                tell('error', intl.formatMessage({ id: 'app.browser-failed' }));
+            },
+        );
+    };
+
+    const continueAsGuest = (): void => {
+        endSession();
+        guest.set(true);
+        track('guest_mode_entered');
+        leaveTo('/c/maps/');
     };
 
     return (
-        <Box sx={pageSx}>
-            <Card sx={{ width: '100%', maxWidth: 460 }}>
-                <CardContent>
-                    <Typography variant="h4" sx={{ mb: 2, textAlign: 'center' }}>
-                        WiseMapping
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
-                        Sign in to sync your mind maps across devices.
-                    </Typography>
-                    <form onSubmit={onSubmit}>
+        <Box sx={{ height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+            <Header>
+                <img src={theme.logo} alt={intl.formatMessage({ id: 'common.logo' })} />
+                {AppConfig.isRegistrationEnabled() && (
+                    <>
+                        <Typography variant="body2" sx={{ ml: 'auto', display: { xs: 'none', sm: 'block' } }}>
+                            <FormattedMessage id="header.donthaveaccount" />
+                        </Typography>
+                        <Button variant="outlined" href={`${WEB_URL}/c/registration`} target="_blank">
+                            <FormattedMessage id="login.signup" />
+                        </Button>
+                    </>
+                )}
+            </Header>
+            <Box component="main" sx={{ m: 'auto', width: '100%', pb: 4 }}>
+                <FormContainer>
+                    <Column>
+                        <Typography variant="h4" component="h1">
+                            <FormattedMessage id="login.title" />
+                        </Typography>
+                        <Typography sx={{ mb: 2 }}>
+                            <FormattedMessage id="login.desc" />
+                        </Typography>
+
+                        {login.isError && (
+                            <GlobalError
+                                error={{ msg: login.error.msg ?? intl.formatMessage({ id: 'login.error' }) }}
+                            />
+                        )}
+                        {AppConfig.isLocalLoginEnabled() && (
+                            <>
+                                <form onSubmit={submit}>
+                                    <Input
+                                        name="email"
+                                        type="email"
+                                        label={intl.formatMessage({ id: 'login.email' })}
+                                        value={email}
+                                        onChange={onEmail}
+                                        autoComplete="username"
+                                    />
+                                    <Input
+                                        name="password"
+                                        type="password"
+                                        label={intl.formatMessage({ id: 'login.password' })}
+                                        value={password}
+                                        onChange={onPassword}
+                                        autoComplete="current-password"
+                                    />
+                                    <SubmitButton
+                                        value={intl.formatMessage({ id: 'login.signin' })}
+                                        isLoading={login.isPending}
+                                    />
+                                </form>
+                                <Link
+                                    href={`${WEB_URL}/c/forgot-password`}
+                                    target="_blank"
+                                    sx={{ display: 'block', my: 2 }}
+                                >
+                                    <FormattedMessage id="login.forgotpwd" />
+                                </Link>
+                            </>
+                        )}
+
+                        <Separator responsive={false} text={intl.formatMessage({ id: 'login.division' })} />
                         <Stack spacing={2}>
-                            <TextField
-                                label="Email"
-                                type="email"
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                required
-                                autoFocus
-                                autoComplete="username"
-                                fullWidth
-                            />
-                            <TextField
-                                label="Password"
-                                type="password"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                required
-                                autoComplete="current-password"
-                                fullWidth
-                            />
-                            {error && <Alert severity="error">{error}</Alert>}
-                            <Button
-                                type="submit"
-                                variant="contained"
-                                disabled={submitting || !email || !password}
-                                fullWidth
-                                size="large"
-                            >
-                                {submitting ? <CircularProgress size={24} /> : 'Sign in'}
+                            {AppConfig.isOidcOauth2Enabled() && (
+                                <OidcButton
+                                    text={intl.formatMessage(
+                                        { id: 'login.oidc.button' },
+                                        { provider: AppConfig.getOidcOauth2Label() },
+                                    )}
+                                    onClick={goToBrowser}
+                                />
+                            )}
+                            {AppConfig.isGoogleOauth2Enabled() && (
+                                <GoogleButton
+                                    text={intl.formatMessage({ id: 'login.google.button' })}
+                                    onClick={goToBrowser}
+                                />
+                            )}
+                            {AppConfig.isFacebookOauth2Enabled() && (
+                                <FacebookButton
+                                    text={intl.formatMessage({ id: 'login.facebook.button' })}
+                                    onClick={goToBrowser}
+                                />
+                            )}
+                            {isInBrowser && (
+                                <Alert severity="info">
+                                    <FormattedMessage id="app.browser-waiting" />
+                                </Alert>
+                            )}
+                            <Button onClick={continueAsGuest} variant="outlined" size="large" fullWidth>
+                                <FormattedMessage id="app.guest-continue" />
                             </Button>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                                <Link
-                                    component="button"
-                                    type="button"
-                                    onClick={() => openExternal(FORGOT_PASSWORD_URL)}
-                                    variant="body2"
-                                >
-                                    Forgot password?
-                                </Link>
-                                <Link
-                                    component="button"
-                                    type="button"
-                                    onClick={() => openExternal(REGISTRATION_URL)}
-                                    variant="body2"
-                                >
-                                    Create account
-                                </Link>
-                            </Box>
+                            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                                <FormattedMessage id="app.guest-description" />
+                            </Typography>
                         </Stack>
-                    </form>
 
-                    <Divider sx={{ my: 3 }}>or</Divider>
-
-                    <Alert severity="info" icon={false} sx={{ mb: 2 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                            Try without an account
-                        </Typography>
-                        <Typography variant="body2" sx={{ mb: 1 }}>
-                            You can use WiseMapping offline — your maps live in
-                            <strong> ~/Documents/WiseMapping</strong>. Cloud features
-                            (sync across devices, sharing, recents on every device,
-                            stars) stay disabled.
-                        </Typography>
-                        <Typography variant="body2">
-                            We recommend creating a free account so your work is
-                            backed up and ready on every device. You can sign up
-                            any time later.
-                        </Typography>
-                    </Alert>
-
-                    <Button
-                        onClick={() => enterGuestMode()}
-                        variant="outlined"
-                        fullWidth
-                        size="large"
-                    >
-                        Continue without account
-                    </Button>
-                </CardContent>
-            </Card>
+                        <TermsNotice gutter={3} variant="body2">
+                            <FormattedMessage
+                                id="common.terms-notice"
+                                values={{
+                                    termsLink: (text) => <SiteLink page="termsofuse.html">{text}</SiteLink>,
+                                    privacyLink: (text) => <SiteLink page="privacy">{text}</SiteLink>,
+                                }}
+                            />
+                        </TermsNotice>
+                    </Column>
+                </FormContainer>
+            </Box>
         </Box>
     );
-}
-
-const pageSx = {
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    minHeight: '100vh',
-    bgcolor: 'background.default',
-    p: 2,
-    overflowY: 'auto',
 };
+
+export default LoginScreen;
