@@ -88,6 +88,8 @@ jobs:
                       echo "::warning::Without APPLE_API_KEY_P8, the app is signed but not notarized."
                   fi
             - name: Build
+              # PowerShell, the one of Windows, would make two arguments of "nsis,msi".
+              shell: bash
               run: yarn tauri build ${{ matrix.args }}
             - name: Collect the installers
               shell: bash
