@@ -1,114 +1,75 @@
-import React, { useEffect, useState } from 'react';
-import { IntlProvider } from 'react-intl';
-import { Box, CircularProgress, CssBaseline, ThemeProvider } from '@mui/material';
+import CircularProgress from '@mui/material/CircularProgress';
+import CssBaseline from '@mui/material/CssBaseline';
+import { StyledEngineProvider, ThemeProvider } from '@mui/material/styles';
+import { QueryClientProvider } from '@tanstack/react-query';
+import AppConfig from '@webapp/classes/app-config';
+import AppI18n from '@webapp/classes/app-i18n';
+import { preloadMessages } from '@webapp/classes/app-i18n/messages';
+import { KeyboardContext, useKeyboardContextValue } from '@webapp/classes/provider/keyboard-context';
+import { AppThemeProvider, useTheme } from '@webapp/contexts/ThemeContext';
+import queryClient from '@webapp/queryClient';
+import { useEffect, useMemo, useState } from 'react';
+import { RouterProvider, type createBrowserRouter } from 'react-router';
+import { prepareConfig } from './config';
+import { preloadOwnMessages } from './i18n';
+import { createRouter } from './router';
 import { createAppTheme } from './theme';
-import { useAuth } from './auth/AuthContext';
-import AuthGate from './auth/AuthGate';
-import HomeScreen from './screens/HomeScreen';
-import EditorScreen from './screens/EditorScreen';
-import type { MapRef } from './persistence/MapRef';
-import ConsentBanner from './analytics/ConsentBanner';
-import { trackPageView } from './analytics/analytics';
 
-type Screen = 'home' | 'editor';
+// The maps of this device do not need the network. By default nothing is even asked for when the
+// system says that there is none.
+const { queries } = queryClient.getDefaultOptions();
+queryClient.setDefaultOptions({
+    queries: { ...queries, networkMode: 'always' },
+    mutations: { networkMode: 'always' },
+});
 
-interface AppState {
-    screen: Screen;
-    currentMap?: MapRef;
-}
+/** The first versions kept the choice of the user under another name. Without one, it is that of the system. */
+const previousMode = localStorage.getItem('theme-variant');
+if (previousMode && localStorage.getItem('themeMode') === null) localStorage.setItem('themeMode', previousMode);
 
-const getInitialThemeMode = (): 'light' | 'dark' => {
-    const saved = localStorage.getItem('theme-variant');
-    if (saved === 'light' || saved === 'dark') return saved;
-    // Default to dark to match the Freeform-style design language.
-    return 'dark';
+const start = async (): Promise<ReturnType<typeof createBrowserRouter>> => {
+    await prepareConfig();
+    await Promise.all([
+        AppConfig.initialize(),
+        preloadMessages(AppI18n.getUserLocale().code),
+        preloadOwnMessages().catch((error: unknown) => console.error('The texts could not be loaded', error)),
+    ]);
+    return createRouter();
 };
 
-function App() {
-    const auth = useAuth();
-    const [state, setState] = useState<AppState>({ screen: 'home' });
-    const [mode, setMode] = useState<'light' | 'dark'>(getInitialThemeMode);
-    const [isExiting, setIsExiting] = useState(false);
+const ThemedApp = () => {
+    const keyboard = useKeyboardContextValue();
+    const { mode } = useTheme();
+    const theme = useMemo(() => createAppTheme(mode), [mode]);
+    const [router, setRouter] = useState<ReturnType<typeof createBrowserRouter>>();
 
-    const theme = React.useMemo(() => createAppTheme(mode), [mode]);
-
-    const handleToggleTheme = () => {
-        const newMode = mode === 'light' ? 'dark' : 'light';
-        setMode(newMode);
-        localStorage.setItem('theme-variant', newMode);
-    };
-
-    const handleOpenMindmap = (ref: MapRef) => {
-        setState({ screen: 'editor', currentMap: ref });
-    };
-
-    // Page-view analytics. Only fires after consent is granted; the
-    // analytics module no-ops otherwise.
     useEffect(() => {
-        if (auth.status === 'loading' || isExiting) return;
-        if (auth.status === 'unauthenticated' && !auth.isGuest) {
-            trackPageView('login');
-            return;
-        }
-        if (state.screen === 'editor') {
-            trackPageView('editor');
-            return;
-        }
-        trackPageView(auth.isGuest ? 'guest_home' : 'home');
-    }, [auth.status, auth.isGuest, isExiting, state.screen]);
+        document.documentElement.style.colorScheme = mode;
+        document.documentElement.style.backgroundColor = theme.palette.background.default;
+    }, [mode, theme]);
 
-    const handleBackToHome = () => {
-        setIsExiting(true);
-        // Force a reload to clear the Designer singleton from memory
-        setTimeout(() => window.location.reload(), 0);
-    };
-
-    const renderContent = () => {
-        if (auth.status === 'loading' || isExiting) {
-            return (
-                <Box sx={centeredBoxSx}>
-                    <CircularProgress />
-                </Box>
-            );
-        }
-        if (auth.status === 'unauthenticated' && !auth.isGuest) {
-            return <AuthGate />;
-        }
-        if (state.screen === 'editor' && state.currentMap) {
-            return (
-                <EditorScreen
-                    mapRef={state.currentMap}
-                    onBack={handleBackToHome}
-                    isDarkMode={mode === 'dark'}
-                />
-            );
-        }
-        return (
-            <HomeScreen
-                onOpenMindmap={handleOpenMindmap}
-                isDarkMode={mode === 'dark'}
-                onToggleTheme={handleToggleTheme}
-            />
-        );
-    };
+    useEffect(() => {
+        start().then(setRouter, (error: unknown) => console.error('The app could not start', error));
+    }, []);
 
     return (
-        <IntlProvider locale="en" defaultLocale="en">
+        <StyledEngineProvider injectFirst>
             <ThemeProvider theme={theme}>
                 <CssBaseline />
-                <div className="app">{renderContent()}</div>
-                <ConsentBanner />
+                <QueryClientProvider client={queryClient}>
+                    <KeyboardContext value={keyboard}>
+                        {router ? <RouterProvider router={router} /> : <CircularProgress sx={{ display: 'block', mx: 'auto', mt: '40dvh' }} />}
+                    </KeyboardContext>
+                </QueryClientProvider>
             </ThemeProvider>
-        </IntlProvider>
+        </StyledEngineProvider>
     );
-}
-
-const centeredBoxSx = {
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    height: '100vh',
-    bgcolor: 'background.default',
 };
+
+const App = () => (
+    <AppThemeProvider>
+        <ThemedApp />
+    </AppThemeProvider>
+);
 
 export default App;

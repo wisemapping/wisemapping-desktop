@@ -1,0 +1,68 @@
+# A tag v1.2.3, the version of package.json, publishes the release with the installers for macOS, Windows
+# and Linux. The apps for Android and iOS have their own workflow (mobile.yml).
+name: Release
+
+on:
+    push:
+        tags: ['v*']
+
+permissions:
+    contents: read
+
+concurrency:
+    group: release-${{ github.ref }}
+
+jobs:
+    version:
+        runs-on: ubuntu-latest
+        outputs:
+            frontend: ${{ steps.frontend.outputs.sha }}
+        steps:
+            - uses: actions/checkout@v7
+            - name: Check that the tag is the version of the app
+              run: ./scripts/check-version.sh "$GITHUB_REF_NAME"
+            # Every platform is built with the same commit, whatever is pushed meanwhile.
+            - name: Choose the commit of wisemapping-frontend
+              id: frontend
+              run: |
+                  ref="$(cat frontend.ref)"
+                  sha="$(git ls-remote https://github.com/wisemapping/wisemapping-frontend.git "$ref" "refs/tags/$ref^{}" | tail -1 | cut -f1)"
+                  if [ -z "$sha" ]; then sha="$ref"; fi
+                  echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+    checks:
+        needs: version
+        uses: ./.github/workflows/ci.yml
+        with:
+            frontend-ref: ${{ needs.version.outputs.frontend }}
+
+    desktop:
+        needs: [version, checks]
+        uses: ./.github/workflows/desktop.yml
+        with:
+            frontend-ref: ${{ needs.version.outputs.frontend }}
+        secrets: inherit
+
+    publish:
+        needs: [version, desktop]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: installers-*
+                  path: installers
+                  merge-multiple: true
+            - name: Publish
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  FRONTEND: ${{ needs.version.outputs.frontend }}
+              run: |
+                  (cd installers && sha256sum -- * > SHA256SUMS.txt)
+                  prerelease=()
+                  case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
+                  gh release create "$GITHUB_REF_NAME" installers/* --verify-tag --generate-notes "${prerelease[@]}" \
+                      --title "WiseMapping ${GITHUB_REF_NAME#v}" \
+                      --notes "Built with wisemapping-frontend at https://github.com/wisemapping/wisemapping-frontend/commit/$FRONTEND"

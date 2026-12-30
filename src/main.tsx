@@ -1,26 +1,19 @@
+import './platform/install';
+// The font of the web app, which gets it from the network.
+import '@fontsource/figtree/300.css';
+import '@fontsource/figtree/400.css';
+import '@fontsource/figtree/500.css';
+import '@fontsource/figtree/600.css';
+import '@fontsource/figtree/700.css';
 import { createRoot } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
-import { AuthProvider } from './auth/AuthContext';
 import { initAnalytics } from './analytics/analytics';
+import { IN_APP } from './platform/env';
+import { installTitle } from './platform/title';
 
-// Initialize analytics — no-op unless VITE_GA_MEASUREMENT_ID is set, the
-// user has explicitly granted consent, and Do Not Track is off.
 void initAnalytics();
-
-const queryClient = new QueryClient({
-    defaultOptions: {
-        queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: 1 },
-    },
-});
+if (IN_APP) installTitle();
 
 const container = document.getElementById('root');
-if (!container) throw new Error('Root element #root not found');
-
-createRoot(container).render(
-    <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-            <App />
-        </AuthProvider>
-    </QueryClientProvider>,
-);
+if (!container) throw new Error('There is no #root in the page');
+createRoot(container).render(<App />);

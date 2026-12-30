@@ -1,22 +1,48 @@
 {
+    // The same checks as the sources it is built with.
+    "extends": "../wisemapping-frontend/tsconfig.strict.json",
     "compilerOptions": {
         "target": "ES2022",
-        "lib": ["ES2022", "DOM", "DOM.Iterable"],
+        "lib": ["ES2023", "DOM", "DOM.Iterable"],
         "module": "ESNext",
         "moduleResolution": "bundler",
         "jsx": "react-jsx",
-        "strict": true,
-        "noUnusedLocals": true,
-        "noUnusedParameters": true,
-        "noFallthroughCasesInSwitch": true,
+        "jsxImportSource": "@emotion/react",
+        "noEmit": true, "allowImportingTsExtensions": true,
         "esModuleInterop": true,
-        "allowSyntheticDefaultImports": true,
         "resolveJsonModule": true,
         "isolatedModules": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
-        "useDefineForClassFields": true,
-        "types": ["vite/client", "node"]
+        "types": ["vite/client", "node"],
+        "paths": {
+            "@webapp/*": ["../wisemapping-frontend/packages/webapp/src/*"],
+            "@wisemapping/editor": ["../wisemapping-frontend/packages/editor/src/index.ts"],
+            "@wisemapping/editor/*": ["../wisemapping-frontend/packages/editor/src/*"],
+            "@wisemapping/mindplot": ["../wisemapping-frontend/packages/mindplot/src/index.ts"],
+            "@wisemapping/mindplot/*": ["../wisemapping-frontend/packages/mindplot/src/*"],
+            "@wisemapping/web2d": ["../wisemapping-frontend/packages/web2d/src/index.ts"],
+            "@wisemapping/web2d/*": ["../wisemapping-frontend/packages/web2d/src/*"],
+            // One copy of the types that both repositories have, as `dedupe` in vite/frontend.ts.
+            "react": ["./node_modules/@types/react"],
+            "react/*": ["./node_modules/@types/react/*"],
+            "react-dom": ["./node_modules/@types/react-dom"],
+            "react-dom/*": ["./node_modules/@types/react-dom/*"],
+            "react-intl": ["./node_modules/react-intl"],
+            "react-router": ["./node_modules/react-router"],
+            "@tanstack/react-query": ["./node_modules/@tanstack/react-query"],
+            "@mui/material": ["./node_modules/@mui/material"],
+            "@mui/material/*": ["./node_modules/@mui/material/*"],
+            "@emotion/react": ["./node_modules/@emotion/react"],
+            "@emotion/react/*": ["./node_modules/@emotion/react/*"],
+            "@emotion/styled": ["./node_modules/@emotion/styled"]
+        }
     },
-    "include": ["src", "vite.config.ts"]
+    "include": [
+        "src",
+        "test",
+        "vite",
+        "*.config.ts",
+        "../wisemapping-frontend/packages/webapp/src/@types"
+    ]
 }

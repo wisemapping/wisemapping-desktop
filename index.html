@@ -4,9 +4,25 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
         <title>WiseMapping</title>
+        <script>
+            // The background of the theme (src/theme.ts) from the first paint. Each page is a load.
+            var chosen = localStorage.getItem('themeMode') || localStorage.getItem('theme-variant');
+            var isDark = chosen ? chosen === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+            document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+            document.documentElement.style.backgroundColor = isDark ? '#2a2a2a' : '#fafafa';
+        </script>
+        <style>
+            /* The whole window, except what the notch and the bars of a phone cover. */
+            #root {
+                box-sizing: border-box;
+                height: 100dvh;
+                padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+                    env(safe-area-inset-left);
+            }
+        </style>
     </head>
     <body>
-        <div id="root"></div>
+        <div id="root" class="mindplot-div-container"></div>
         <script type="module" src="/src/main.tsx"></script>
     </body>
 </html>

@@ -1,0 +1,32 @@
+name: Set up
+description: Node, the dependencies, and wisemapping-frontend next to this repository
+
+inputs:
+    frontend-ref:
+        description: Branch, tag or commit of wisemapping-frontend. The one of frontend.ref by default.
+        default: ''
+
+outputs:
+    frontend-sha:
+        description: The commit of wisemapping-frontend
+        value: ${{ steps.frontend.outputs.sha }}
+
+runs:
+    using: composite
+    steps:
+        - uses: actions/setup-node@v7
+          with:
+              node-version: 24
+              cache: yarn
+        - name: Install the dependencies
+          shell: bash
+          run: yarn install --frozen-lockfile
+        - name: Get wisemapping-frontend
+          id: frontend
+          shell: bash
+          env:
+              REF: ${{ inputs.frontend-ref }}
+          run: |
+              if [ -n "$REF" ]; then export FRONTEND_REF="$REF"; fi
+              yarn deps
+              echo "sha=$(git -C ../wisemapping-frontend rev-parse HEAD)" >> "$GITHUB_OUTPUT"
