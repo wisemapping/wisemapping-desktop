@@ -37,7 +37,7 @@ Maps can be in two places, and you choose where each new or imported one goes:
 | | |
 | --- | --- |
 | Import | WiseMapping (`.wxml`), FreeMind and Freeplane (`.mm`), XMind (`.xmind`), MindManager (`.mmap`, `.mmx`), OPML (`.opml`) |
-| Export | SVG, PNG, JPG, PDF, plain text, Markdown, Excel, WiseMapping, FreeMind and MindManager |
+| Export | SVG, PNG, JPG, PDF, plain text (`.txt`), Markdown (`.md`), WiseMapping (`.wxml`), FreeMind and Freeplane (`.mm`) |
 
 **The app**
 
