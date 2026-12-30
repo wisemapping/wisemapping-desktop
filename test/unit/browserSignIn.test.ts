@@ -30,7 +30,10 @@ const answerLikeTheWebApp = async (address: string, token: string): Promise<stri
     return `wisemapping://signin?${new URLSearchParams({ state, data })}`;
 };
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+});
 
 test('brings the token once', async () => {
     const address = await startBrowserSignIn();
@@ -49,6 +52,18 @@ test('ignores a link that was not asked for, or that comes late', async () => {
     const late = await answerLikeTheWebApp(await startBrowserSignIn(), 'the.token');
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60 * 1000);
     expect(await finishBrowserSignIn(late)).toBeUndefined();
+});
+
+test('a new account comes back the same way, with a day to open the email that activates it', async () => {
+    const address = new URL(await startBrowserSignIn('signUp'));
+    expect(address.origin + address.pathname).toBe('https://app.wisemapping.com/c/registration');
+    const page = address.searchParams.get('redirect')!;
+    expect(page).toMatch(/^\/c\/app-login\?state=[\w-]{22}&key=[\w-]{87}$/);
+
+    const link = await answerLikeTheWebApp(new URL(page, address).href, 'the.token');
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 23 * 60 * 60 * 1000);
+    expect(await finishBrowserSignIn(link)).toBe('the.token');
 });
 
 test('refuses one that was changed', async () => {

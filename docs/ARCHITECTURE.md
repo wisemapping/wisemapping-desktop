@@ -49,6 +49,8 @@ The token is in `localStorage`, and the app starts with it without asking the AP
 
 Google and the other providers do not work inside a WebView. The app opens `<web app>/c/app-login?state&key` in the browser, where `key` is a public key made for this sign-in. That page signs the user in, asks for confirmation, and opens `wisemapping://signin?state&data`, with the token encrypted for that key. Another app that took the link could not read it, and the app ignores a link that it did not ask for (`src/auth/browserSignIn.ts`).
 
+Sign Up is the same, through `<web app>/c/registration?redirect=<that page>`. An account made with an email address can not sign in until its activation link is opened, so the app waits for a day instead of 15 minutes, and the web app remembers where to go after it, in that browser.
+
 ## New versions
 
 On a computer, the app asks `https://www.wisemapping.com/api/desktop-release` for the version that the site offers, once each time that it starts, and says so if it is after its own (`src/updates`). The site answers with the file of its links (`app/desktop-release.json` of wise-homepage), so a version is announced when it can be downloaded. The app does not install it.

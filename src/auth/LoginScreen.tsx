@@ -90,8 +90,8 @@ const LoginScreen = () => {
         login.mutate();
     };
 
-    const goToBrowser = (): void => {
-        startBrowserSignIn().then(
+    const goToBrowser = (from: 'signIn' | 'signUp'): void => {
+        startBrowserSignIn(from).then(
             (url) => {
                 setIsInBrowser(true);
                 openExternal(url);
@@ -119,7 +119,7 @@ const LoginScreen = () => {
                         <Typography variant="body2" sx={{ ml: 'auto', display: { xs: 'none', sm: 'block' } }}>
                             <FormattedMessage id="header.donthaveaccount" />
                         </Typography>
-                        <Button variant="outlined" href={`${WEB_URL}/c/registration`} target="_blank">
+                        <Button variant="outlined" onClick={() => goToBrowser('signUp')}>
                             <FormattedMessage id="login.signup" />
                         </Button>
                     </>
@@ -182,19 +182,19 @@ const LoginScreen = () => {
                                         { id: 'login.oidc.button' },
                                         { provider: AppConfig.getOidcOauth2Label() },
                                     )}
-                                    onClick={goToBrowser}
+                                    onClick={() => goToBrowser('signIn')}
                                 />
                             )}
                             {AppConfig.isGoogleOauth2Enabled() && (
                                 <GoogleButton
                                     text={intl.formatMessage({ id: 'login.google.button' })}
-                                    onClick={goToBrowser}
+                                    onClick={() => goToBrowser('signIn')}
                                 />
                             )}
                             {AppConfig.isFacebookOauth2Enabled() && (
                                 <FacebookButton
                                     text={intl.formatMessage({ id: 'login.facebook.button' })}
-                                    onClick={goToBrowser}
+                                    onClick={() => goToBrowser('signIn')}
                                 />
                             )}
                             {isInBrowser && (
