@@ -19,6 +19,11 @@ on:
 permissions:
     contents: read
 
+# Only the last push matters. A release goes on its own.
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
     app:
         name: Types, tests and build
@@ -50,8 +55,6 @@ jobs:
                 include:
                     - { name: Linux, os: ubuntu-latest }
                     - { name: Windows, os: windows-latest }
-                    - { name: macOS, os: macos-latest }
-                    - { name: iOS, os: macos-latest, target: aarch64-apple-ios }
         steps:
             - uses: actions/checkout@v7
             - name: Install the libraries of the system
@@ -62,7 +65,6 @@ jobs:
             - uses: dtolnay/rust-toolchain@stable
               with:
                   components: clippy, rustfmt
-                  targets: ${{ matrix.target }}
             - uses: Swatinem/rust-cache@v2
               with:
                   workspaces: src-tauri
@@ -74,11 +76,29 @@ jobs:
               if: matrix.name == 'Linux'
               working-directory: src-tauri
             - run: cargo clippy --locked --all-targets -- -D warnings
-              if: ${{ !matrix.target }}
               working-directory: src-tauri
             - run: cargo test --locked
-              if: ${{ !matrix.target }}
               working-directory: src-tauri
-            - run: cargo clippy --locked --lib --target ${{ matrix.target }} -- -D warnings
-              if: ${{ matrix.target }}
+
+    apple:
+        name: Rust, macOS and iOS
+        # A release builds for macOS anyway, and the machines of Apple can take long to be free.
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        runs-on: macos-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy
+                  targets: aarch64-apple-ios
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: src-tauri
+            - run: mkdir -p dist
+            - run: cargo clippy --locked --all-targets -- -D warnings
+              working-directory: src-tauri
+            - run: cargo test --locked
+              working-directory: src-tauri
+            - run: cargo clippy --locked --lib --target aarch64-apple-ios -- -D warnings
               working-directory: src-tauri

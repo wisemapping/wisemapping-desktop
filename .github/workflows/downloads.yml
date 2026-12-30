@@ -1,19 +1,16 @@
 # Puts the installers of a release where www.wisemapping.com downloads them: the Space of DigitalOcean.
-# A release calls it, and it can be run by hand for one that is already published.
+# It is run by hand, once the release is published: Actions > Downloads > Run workflow.
+#
+# The key is in the secrets of the environment "downloads", which only this job reads, and only on main.
 name: Downloads
 
 on:
-    workflow_call:
-        inputs:
-            version:
-                type: string
-                required: true
     workflow_dispatch:
         inputs:
             version:
-                description: The release, such as 0.6.0
+                description: The release, such as 0.6.0 (the version of package.json by default)
                 type: string
-                required: true
+                default: ''
 
 permissions:
     contents: read
@@ -25,18 +22,14 @@ jobs:
     upload:
         runs-on: ubuntu-latest
         timeout-minutes: 30
-        env:
-            SPACES_KEY: ${{ secrets.SPACES_KEY }}
-            SPACES_SECRET: ${{ secrets.SPACES_SECRET }}
+        environment: downloads
         steps:
             - uses: actions/checkout@v7
-            - name: Say that there is no key
-              if: env.SPACES_KEY == '' || env.SPACES_SECRET == ''
-              run: echo "::warning::Without SPACES_KEY and SPACES_SECRET, the installers are only in the GitHub release."
             - name: Upload
-              if: env.SPACES_KEY != '' && env.SPACES_SECRET != ''
               env:
                   GH_TOKEN: ${{ github.token }}
+                  SPACES_KEY: ${{ secrets.SPACES_KEY }}
+                  SPACES_SECRET: ${{ secrets.SPACES_SECRET }}
                   VERSION: ${{ inputs.version }}
               # The links are in another repository, which this one can not change.
-              run: ./scripts/publish-downloads.sh --no-homepage "$VERSION"
+              run: ./scripts/publish-downloads.sh --no-homepage ${VERSION:+"$VERSION"}
