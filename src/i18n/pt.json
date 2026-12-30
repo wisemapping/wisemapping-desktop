@@ -47,5 +47,9 @@
     "app.cloud-offline": "Não é possível acessar a nuvem agora. Guarde o mapa neste dispositivo: você pode movê-lo para a nuvem depois.",
     "app.cloud-account": "Entre para guardá-lo na nuvem.",
     "app.keep-on-device": "Guardar neste dispositivo",
-    "app.no-maps-help": "Crie um ou importe um arquivo de outro aplicativo."
+    "app.no-maps-help": "Crie um ou importe um arquivo de outro aplicativo.",
+    "app.new-version": "O WiseMapping {version} está disponível",
+    "app.new-version-help": "Você tem a versão {version}. Seus mapas são mantidos ao instalar a nova.",
+    "app.later": "Mais tarde",
+    "app.download": "Baixar"
 }

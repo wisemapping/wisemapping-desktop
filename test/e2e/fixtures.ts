@@ -77,6 +77,8 @@ export class App {
     }
 }
 
+export const RELEASE_URL = 'https://www.wisemapping.com/api/desktop-release';
+
 /** What the pages log on purpose. */
 const ALLOWED = [/Failed to load resource/, /Service using mock client/, /Secure XML parsing failed/];
 
@@ -97,6 +99,8 @@ export const test = base.extend<{ app: App; problems: string[] }>({
         { auto: true },
     ],
     app: async ({ page }, use) => {
+        // The site is not asked in the tests. Without a new version, unless one of them says so.
+        await page.route(RELEASE_URL, (route) => route.fulfill({ json: { version: '0.0.1' } }));
         await use(new App(page));
     },
 });

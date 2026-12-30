@@ -47,5 +47,9 @@
     "app.cloud-offline": "Die Cloud ist derzeit nicht erreichbar. Speichere die Karte auf diesem Gerät: Du kannst sie später in die Cloud verschieben.",
     "app.cloud-account": "Melde dich an, um sie in der Cloud zu speichern.",
     "app.keep-on-device": "Auf diesem Gerät speichern",
-    "app.no-maps-help": "Erstelle eine oder importiere eine Datei aus einer anderen Anwendung."
+    "app.no-maps-help": "Erstelle eine oder importiere eine Datei aus einer anderen Anwendung.",
+    "app.new-version": "WiseMapping {version} ist verfügbar",
+    "app.new-version-help": "Du hast Version {version}. Deine Mindmaps bleiben erhalten, wenn du die neue installierst.",
+    "app.later": "Später",
+    "app.download": "Herunterladen"
 }

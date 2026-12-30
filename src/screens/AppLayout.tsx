@@ -15,6 +15,7 @@ import { installDownloads } from '../platform/downloads';
 import { platformKind } from '../platform/env';
 import { listenToMenu } from '../platform/menu';
 import { tell, Toasts } from '../toast';
+import UpdateMessage from '../updates/UpdateMessage';
 
 const localClient = new LocalClient();
 
@@ -66,6 +67,7 @@ const AppLayout = ({ children = <Outlet /> }: { children?: ReactNode }) => (
             <SystemEvents />
             {children}
             <ConsentBanner />
+            <UpdateMessage />
             <Toasts />
         </Texts>
     </ClientContext>

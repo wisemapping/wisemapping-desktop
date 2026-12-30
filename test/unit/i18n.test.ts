@@ -9,7 +9,7 @@ const SOURCES = resolve(import.meta.dirname, '../../src');
 const read = (code: string): Record<string, string> =>
     JSON.parse(readFileSync(`${SOURCES}/i18n/${code}.json`, 'utf8')) as Record<string, string>;
 const english = read('en');
-const VALUES = { count: 3, name: 'N@1', title: 'T@1', error: 'E@1' };
+const VALUES = { count: 3, name: 'N@1', title: 'T@1', error: 'E@1', version: 'V@1' };
 const valuesIn = (text: string): string[] =>
     Object.values(VALUES)
         .map(String)

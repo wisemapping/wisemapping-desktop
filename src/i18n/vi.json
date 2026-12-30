@@ -47,5 +47,9 @@
     "app.cloud-offline": "Hiện không thể kết nối đám mây. Hãy lưu sơ đồ trên thiết bị này: bạn có thể chuyển lên đám mây sau.",
     "app.cloud-account": "Đăng nhập để lưu trên đám mây.",
     "app.keep-on-device": "Lưu trên thiết bị này",
-    "app.no-maps-help": "Tạo một sơ đồ hoặc nhập tệp từ ứng dụng khác."
+    "app.no-maps-help": "Tạo một sơ đồ hoặc nhập tệp từ ứng dụng khác.",
+    "app.new-version": "Đã có WiseMapping {version}",
+    "app.new-version-help": "Bạn đang dùng phiên bản {version}. Sơ đồ của bạn vẫn được giữ khi cài phiên bản mới.",
+    "app.later": "Để sau",
+    "app.download": "Tải xuống"
 }

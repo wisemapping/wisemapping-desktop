@@ -47,5 +47,9 @@
     "app.cloud-offline": "現在クラウドに接続できません。このデバイスに保存すれば、後でクラウドに移動できます。",
     "app.cloud-account": "クラウドに保存するにはサインインしてください。",
     "app.keep-on-device": "このデバイスに保存",
-    "app.no-maps-help": "新しく作成するか、他のアプリのファイルをインポートしてください。"
+    "app.no-maps-help": "新しく作成するか、他のアプリのファイルをインポートしてください。",
+    "app.new-version": "WiseMapping {version} が利用できます",
+    "app.new-version-help": "現在のバージョンは {version} です。新しいバージョンをインストールしても、マップはそのまま残ります。",
+    "app.later": "あとで",
+    "app.download": "ダウンロード"
 }

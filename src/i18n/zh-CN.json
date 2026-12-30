@@ -47,5 +47,9 @@
     "app.cloud-offline": "目前无法连接云端。请将导图保存在此设备上，稍后可移动到云端。",
     "app.cloud-account": "登录后可保存到云端。",
     "app.keep-on-device": "保存在此设备上",
-    "app.no-maps-help": "新建一个导图，或从其他应用导入文件。"
+    "app.no-maps-help": "新建一个导图，或从其他应用导入文件。",
+    "app.new-version": "WiseMapping {version} 现已推出",
+    "app.new-version-help": "您当前的版本是 {version}。安装新版本时，您的导图会保留。",
+    "app.later": "稍后",
+    "app.download": "下载"
 }
