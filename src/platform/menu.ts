@@ -17,7 +17,7 @@ export const listenToMenu = (question: () => string): void => {
         reload: () => go(window.location.pathname + window.location.search),
         print: () => invoke('print_page'),
         'learn-more': () => openExternal('https://www.wisemapping.com'),
-        'report-problem': () => openExternal('https://github.com/wisemapping/wisemapping-mobile/issues'),
+        'report-problem': () => openExternal('https://github.com/wisemapping/wisemapping-desktop/issues'),
     };
     void getCurrentWebviewWindow().listen<string>('menu', async ({ payload }) => {
         try {

@@ -4,7 +4,7 @@ version = "0.6.0"
 description = "WiseMapping for desktop and mobile (Tauri 2)"
 authors = ["WiseMapping Team <team@wisemapping.com>"]
 license = "SEE LICENSE IN ../../wisemapping-desktop/LICENSE.md"
-repository = "https://github.com/wisemapping/wisemapping-mobile"
+repository = "https://github.com/wisemapping/wisemapping-desktop"
 edition = "2021"
 rust-version = "1.95"
 

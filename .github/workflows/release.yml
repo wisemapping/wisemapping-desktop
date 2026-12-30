@@ -66,3 +66,12 @@ jobs:
                   gh release create "$GITHUB_REF_NAME" installers/* --verify-tag --generate-notes "${prerelease[@]}" \
                       --title "WiseMapping ${GITHUB_REF_NAME#v}" \
                       --notes "Built with wisemapping-frontend at https://github.com/wisemapping/wisemapping-frontend/commit/$FRONTEND"
+
+    downloads:
+        needs: publish
+        # A prerelease is not for the page.
+        if: ${{ !contains(github.ref_name, '-') }}
+        uses: ./.github/workflows/downloads.yml
+        with:
+            version: ${{ github.ref_name }}
+        secrets: inherit

@@ -65,7 +65,7 @@ trap 'rm -rf "$work"' EXIT
 if [ -z "$from" ]; then
     from="$work/installers"
     echo "Downloading the release v$version"
-    gh release download "v$version" --repo wisemapping/wisemapping-mobile --dir "$from"
+    gh release download "v$version" --repo wisemapping/wisemapping-desktop --dir "$from"
     [ -f "$from/SHA256SUMS.txt" ] || fail "The release has no SHA256SUMS.txt"
 fi
 if [ -f "$from/SHA256SUMS.txt" ]; then
@@ -96,12 +96,9 @@ done
 [ ${#files[@]} -gt 0 ] || fail "There are no installers in $from"
 
 # 2. The upload.
-setting() { sed -nE "s/^$1 *= *(.+)$/\1/p" "$HOME/.s3cfg" 2> /dev/null | head -1; }
-if [ -z "$dry_run" ]; then
-    key="${SPACES_KEY:-$(setting access_key)}"
-    secret="${SPACES_SECRET:-$(setting secret_key)}"
-    if [ -z "$key" ] || [ -z "$secret" ]; then fail "Set SPACES_KEY and SPACES_SECRET, or have them in ~/.s3cfg"; fi
-fi
+setting() { sed -nE "s/^$1 *= *(.+)$/\1/p" "$HOME/.s3cfg" 2> /dev/null | head -1 || true; }
+key="${SPACES_KEY:-$(setting access_key)}"
+secret="${SPACES_SECRET:-$(setting secret_key)}"
 
 type_of() {
     case "$1" in
@@ -142,6 +139,7 @@ for file in "${files[@]}"; do
         echo "Would upload: $version/$name ($(size_of "$file") bytes)"
         continue
     fi
+    if [ -z "$key" ] || [ -z "$secret" ]; then fail "Set SPACES_KEY and SPACES_SECRET, or have them in ~/.s3cfg"; fi
     echo "Uploading $version/$name"
     # The key goes through the input: the arguments of a command can be seen by others.
     printf 'user = "%s:%s"\n' "$key" "$secret" | curl --config - --fail-with-body --silent --show-error \

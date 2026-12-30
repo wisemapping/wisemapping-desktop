@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Tauri 2 app for macOS, Windows, Linux, iOS and Android that replaces `wisemapping-desktop`. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing how it works, and [README.md](README.md) for the commands and the releases.
+Tauri 2 app for macOS, Windows, Linux, iOS and Android that replaces the Electron one (`wisemapping-desktop-old` in GitHub, the folder `../wisemapping-desktop` here). Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing how it works, and [README.md](README.md) for the commands and the releases.
 
 ## Rules
 

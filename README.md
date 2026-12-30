@@ -1,6 +1,6 @@
 # WiseMapping for desktop and mobile
 
-The [WiseMapping](https://www.wisemapping.com) app for macOS, Windows, Linux, iOS and Android. It takes the place of [wisemapping-desktop](https://github.com/wisemapping/wisemapping-desktop) (Electron).
+The [WiseMapping](https://www.wisemapping.com) app for macOS, Windows, Linux, iOS and Android. It takes the place of [the one made with Electron](https://github.com/wisemapping/wisemapping-desktop-old).
 
 ![The maps of the cloud and of this device](docs/screenshots/home.png)
 
@@ -53,7 +53,7 @@ Maps can be in two places, and you choose where each new or imported one goes:
 
 ## Install
 
-The installers are in the [releases](https://github.com/wisemapping/wisemapping-mobile/releases): `.dmg` for macOS 11 or later (Intel and Apple silicon), `.exe` or `.msi` for Windows, and `.AppImage`, `.deb` or `.rpm` for Linux (x64 and arm64).
+The installers are in the [releases](https://github.com/wisemapping/wisemapping-desktop/releases): `.dmg` for macOS 11 or later (Intel and Apple silicon), `.exe` or `.msi` for Windows, and `.AppImage`, `.deb` or `.rpm` for Linux (x64 and arm64).
 
 ## Develop
 
@@ -84,11 +84,9 @@ The settings of a build are in [.env.example](.env.example). How it works inside
 
 1. Set the same version in `package.json` and in `src-tauri/Cargo.toml`, and run `cargo check` in `src-tauri` to update its lock. `scripts/check-version.sh` checks it.
 2. Merge it to `main`, then push the tag: `git tag v0.6.0 && git push origin v0.6.0`.
-3. Once the release is published, `scripts/publish-downloads.sh 0.6.0` puts its installers where [www.wisemapping.com](https://www.wisemapping.com/desktop) downloads them, a folder for each version, and changes the links in the checkout of wise-homepage (`app/desktop-release.json`). Commit and deploy it to publish them. With `--dry-run` it only says what it would do.
+3. The release puts its installers where [www.wisemapping.com](https://www.wisemapping.com/desktop) downloads them, a folder for each version ([downloads.yml](.github/workflows/downloads.yml), also by hand). Then run `scripts/publish-downloads.sh 0.6.0` here, with wise-homepage next to `wiseapp`: it checks that they are there and changes the links (`app/desktop-release.json`). Commit and deploy it to publish them.
 
 [release.yml](.github/workflows/release.yml) runs the tests, builds for macOS, Windows and Linux with the same commit of wisemapping-frontend, and publishes the release with the installers and their checksums. A tag with a hyphen (`v0.7.0-1`) is a prerelease; after it there can only be a number, as the `.msi` of Windows takes nothing else. The commit is the last one of the branch in [frontend.ref](frontend.ref); write a tag or a commit there to build with another. To try the installers without publishing, run the workflow **Desktop** by hand.
-
-The upload needs an access key of DigitalOcean Spaces that can write in `wisemapping-desktop`: in `SPACES_KEY` and `SPACES_SECRET`, or in `~/.s3cfg`.
 
 The apps for Android and iOS are not part of a release: run the workflow **Mobile** by hand, which can also send them to the stores.
 
@@ -101,6 +99,7 @@ It works without any secret, but then nothing is signed: macOS and Windows warn 
 | `APPLE_TEAM_ID` | Build for iOS, with the key above. The app `com.wisemapping.mobile` has to exist in App Store Connect |
 | `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Sign for Android: the keystore, in base64 |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT` | Send to the internal testing of Google Play: the JSON of the service account. The first version has to be uploaded by hand |
+| `SPACES_KEY`, `SPACES_SECRET` | Upload the installers: an access key of DigitalOcean Spaces that can write in `wisemapping-desktop` |
 
 `base64 -i file | gh secret set NAME` sets one from a file. The installers of Windows are not signed yet.
 
