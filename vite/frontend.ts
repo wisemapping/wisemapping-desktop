@@ -59,7 +59,9 @@ const overrides = (): Plugin => {
             }
         },
         async resolveId(source, importer, options) {
-            if (!importer || !/^(\.|@wisemapping\/|@webapp\/)/.test(source)) return null;
+            // An alias (`@webapp/...`) gets here as the whole path that it stands for.
+            const mayBeOfTheWeb = /^(\.|@wisemapping\/|@webapp\/)/.test(source) || path(source).startsWith(`${FRONTEND}/`);
+            if (!importer || !mayBeOfTheWeb) return null;
             const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
             const own = resolved && byPath.get(normalizePath(resolved.id.replace(/\?.*$/, '')));
             if (own) used.add(own);
