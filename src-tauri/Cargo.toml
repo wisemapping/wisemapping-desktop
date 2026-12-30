@@ -1,6 +1,6 @@
 [package]
 name = "wisemapping-mobile"
-version = "0.6.2"
+version = "0.6.3"
 description = "WiseMapping for desktop and mobile (Tauri 2)"
 authors = ["WiseMapping Team <team@wisemapping.com>"]
 license = "SEE LICENSE IN ../../wisemapping-desktop/LICENSE.md"
