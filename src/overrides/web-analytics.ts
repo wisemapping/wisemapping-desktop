@@ -16,6 +16,16 @@ export const trackExport = (format: string, group: string): void => track('map_e
 /** The screens of this app are told by its own router. */
 export const trackPageView = (_page: string, _title: string): void => undefined;
 
-export const setAnalyticsUserEmail = (_email: string | undefined): void => undefined;
+/** The first change of a map since it was opened. */
+export const trackMapEdited = (): void => track('map_edited');
+
+/** The sign-ups and logins of the web pages: this app has its own login, which tells them. */
+export const trackSignUp = (_method: string): void => undefined;
+
+export const rememberLogin = (_method: string): void => undefined;
+
+export const reportLogin = (_accountCreated: Date | undefined): void => undefined;
+
+export const setAnalyticsUserEmail = (_email: string | undefined): Promise<void> => Promise.resolve();
 
 export const clearAnalyticsUserId = (): void => undefined;
