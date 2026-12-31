@@ -5123,7 +5123,7 @@ dependencies = [
 
 [[package]]
 name = "wisemapping-mobile"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "futures-util",
  "log",
